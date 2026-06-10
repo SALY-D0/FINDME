@@ -1,0 +1,549 @@
+.profilePage,
+.settingsPage {
+  display: grid;
+  gap: 24px;
+}
+
+.profileHero {
+  position: relative;
+  min-height: 320px;
+  overflow: hidden;
+  display: flex;
+  align-items: flex-end;
+  border-radius: 30px;
+  background: #0f172a;
+  padding: 28px;
+  box-shadow: var(--shadow);
+  color: #ffffff;
+}
+
+.profileHeroImage,
+.profileHeroShade {
+  position: absolute;
+  inset: 0;
+}
+
+.profileHeroImage {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.profileHeroShade {
+  background:
+    linear-gradient(90deg, rgba(15, 23, 42, 0.9), rgba(15, 23, 42, 0.42) 58%, rgba(15, 23, 42, 0.68)),
+    linear-gradient(0deg, rgba(15, 23, 42, 0.8), transparent 58%);
+}
+
+.editProfileButton {
+  position: absolute;
+  top: 22px;
+  right: 22px;
+  z-index: 2;
+  height: 44px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.16);
+  color: #ffffff;
+  padding: 0 15px;
+  font-weight: 900;
+  backdrop-filter: blur(12px);
+  box-shadow: 0 16px 34px rgba(15, 23, 42, 0.18);
+}
+
+.profileHeaderRow {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  gap: 20px;
+  align-items: center;
+  max-width: 820px;
+  padding-right: 150px;
+}
+
+.profileAvatar {
+  width: 112px;
+  height: 112px;
+  flex: 0 0 auto;
+  overflow: hidden;
+  border: 3px solid rgba(255, 255, 255, 0.72);
+  border-radius: 30px;
+  background: #e2e8f0;
+  box-shadow: 0 20px 46px rgba(15, 23, 42, 0.22);
+}
+
+.profileAvatar img {
+  width: 100%;
+  height: 100%;
+  display: block;
+  object-fit: cover;
+}
+
+.profileHeroCopy {
+  min-width: 0;
+}
+
+.profileHero h1,
+.profileHero p,
+.profileHero small {
+  margin: 0;
+}
+
+.profileHero h1 {
+  margin: 8px 0;
+  color: #ffffff;
+  font-size: clamp(34px, 5vw, 58px);
+  font-weight: 950;
+  line-height: 1;
+  letter-spacing: -0.05em;
+}
+
+.profileHero p {
+  max-width: 680px;
+  color: rgba(255, 255, 255, 0.88);
+  line-height: 1.55;
+  font-weight: 700;
+}
+
+.profileHero small {
+  display: block;
+  margin-top: 8px;
+  color: rgba(255, 255, 255, 0.76);
+  font-weight: 800;
+}
+
+.accountBadge {
+  width: fit-content;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+  color: #ffffff;
+  padding: 8px 12px;
+  font-size: 12px;
+  font-weight: 950;
+  backdrop-filter: blur(10px);
+}
+
+.profileMetrics {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.metricCard,
+.panel,
+.settingsPanel {
+  border: 1px solid var(--border);
+  border-radius: 24px;
+  background: #ffffff;
+  padding: 20px;
+  box-shadow: 0 12px 30px rgba(15, 23, 42, 0.06);
+}
+
+.metricCard svg {
+  width: 42px;
+  height: 42px;
+  border-radius: 15px;
+  background: linear-gradient(135deg, #2563eb, #14b8a6);
+  color: #ffffff;
+  padding: 10px;
+  box-shadow: 0 14px 26px rgba(37, 99, 235, 0.16);
+}
+
+.metricCard strong,
+.metricCard span {
+  display: block;
+}
+
+.metricCard strong {
+  margin-top: 10px;
+  color: #0f172a;
+  font-size: 28px;
+  font-weight: 950;
+  letter-spacing: -0.04em;
+}
+
+.metricCard span {
+  color: var(--muted);
+  font-weight: 800;
+}
+
+.sellerGrid,
+.settingsLayout {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 20px;
+  align-items: start;
+}
+
+.panel,
+.settingsPanel {
+  display: grid;
+  gap: 14px;
+}
+
+.dashboardPanel {
+  display: grid;
+  gap: 18px;
+  border: 1px solid var(--border);
+  border-radius: 28px;
+  background: #ffffff;
+  padding: 22px;
+  box-shadow: var(--shadow);
+}
+
+.dashboardHeader {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.dashboardHeader h2,
+.dashboardHeader p {
+  margin: 0;
+}
+
+.dashboardHeader h2 {
+  margin-top: 6px;
+  color: #0f172a;
+  font-size: 24px;
+  font-weight: 950;
+  letter-spacing: -0.04em;
+}
+
+.dashboardHeader p {
+  margin-top: 6px;
+  color: var(--muted);
+  font-weight: 750;
+  line-height: 1.5;
+}
+
+.sellerChart {
+  min-height: 190px;
+  display: flex;
+  align-items: flex-end;
+  gap: 14px;
+  border: 1px solid var(--border);
+  border-radius: 24px;
+  background:
+    linear-gradient(180deg, rgba(37, 99, 235, 0.08), rgba(20, 184, 166, 0.05)),
+    repeating-linear-gradient(90deg, transparent 0 60px, rgba(226, 232, 240, 0.72) 60px 61px);
+  padding: 20px;
+}
+
+.chartBar {
+  flex: 1 1 0;
+  min-height: 34px;
+  border-radius: 14px 14px 0 0;
+  background: linear-gradient(180deg, #2563eb, #14b8a6);
+  box-shadow: 0 14px 26px rgba(37, 99, 235, 0.16);
+}
+
+.panelTitle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  color: #0f172a;
+  font-size: 22px;
+  font-weight: 950;
+  letter-spacing: -0.03em;
+}
+
+.fieldGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.field {
+  display: grid;
+  gap: 8px;
+  color: #334155;
+  font-size: 13px;
+  font-weight: 850;
+}
+
+.fieldLabel {
+  display: block;
+}
+
+.field input,
+.field textarea,
+.field select {
+  width: 100%;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: #ffffff;
+  color: #0f172a;
+  outline: 0;
+  padding: 13px 14px;
+  box-shadow: 0 8px 22px rgba(15, 23, 42, 0.04);
+}
+
+.field input:focus,
+.field textarea:focus,
+.field select:focus {
+  border-color: #93c5fd;
+  box-shadow: 0 0 0 4px rgba(37, 99, 235, 0.1);
+}
+
+.field textarea {
+  min-height: 112px;
+  resize: vertical;
+}
+
+.miniLocalPreview,
+.localEditPreview {
+  display: grid;
+  grid-template-columns: 88px minmax(0, 1fr);
+  gap: 14px;
+  align-items: center;
+}
+
+.localEditPreview {
+  border: 1px solid var(--border);
+  border-radius: 20px;
+  background: #f8fafc;
+  padding: 14px;
+}
+
+.miniLocalPreview img,
+.localEditPreview img {
+  width: 88px;
+  height: 88px;
+  border-radius: 20px;
+  object-fit: cover;
+}
+
+.miniLocalPreview strong,
+.miniLocalPreview span,
+.miniLocalPreview p,
+.localEditPreview strong,
+.localEditPreview span {
+  display: block;
+}
+
+.miniLocalPreview span,
+.miniLocalPreview p,
+.localEditPreview span {
+  color: var(--muted);
+}
+
+.miniLocalPreview p {
+  margin: 8px 0 0;
+  line-height: 1.45;
+}
+
+.actions,
+.settingsActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 16px;
+}
+
+.settingsActions {
+  grid-column: 1 / -1;
+  justify-content: flex-end;
+  margin-top: 0;
+}
+
+.settingsMessage {
+  grid-column: 1 / -1;
+}
+
+.sellerToolLinks {
+  display: grid;
+  gap: 12px;
+}
+
+.sellerToolLinks a {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  background: #f8fafc;
+  color: #334155;
+  padding: 14px;
+  font-weight: 850;
+}
+
+.profileProducts {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.profileProductCard {
+  display: grid;
+  gap: 10px;
+  border: 1px solid var(--border);
+  border-radius: 20px;
+  background: #f8fafc;
+  padding: 12px;
+  transition: border-color 0.2s ease, transform 0.2s ease, box-shadow 0.2s ease;
+}
+
+.profileProductCard:hover {
+  border-color: rgba(37, 99, 235, 0.34);
+  transform: translateY(-2px);
+  box-shadow: 0 14px 26px rgba(15, 23, 42, 0.08);
+}
+
+.profileProductCard img {
+  width: 100%;
+  aspect-ratio: 1.2 / 0.8;
+  border-radius: 16px;
+  object-fit: cover;
+}
+
+.profileProductCard span {
+  width: fit-content;
+  border-radius: 999px;
+  background: #dcfce7;
+  color: #166534;
+  padding: 5px 9px;
+  font-size: 11px;
+  font-weight: 950;
+  text-transform: uppercase;
+}
+
+.profileProductCard strong {
+  color: #0f172a;
+  line-height: 1.25;
+}
+
+.profileProductCard small {
+  color: #2563eb;
+  font-weight: 950;
+}
+
+.emptyState {
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  border: 1px dashed #cbd5e1;
+  border-radius: 22px;
+  background: #f8fafc;
+  color: var(--muted);
+  padding: 34px;
+  text-align: center;
+}
+
+.emptyState svg {
+  color: #2563eb;
+}
+
+.emptyState h3,
+.emptyState p {
+  margin: 0;
+}
+
+.emptyState h3 {
+  color: #0f172a;
+}
+
+.buyerActivityGrid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.buyerActivityGrid article {
+  display: grid;
+  gap: 8px;
+  border: 1px solid var(--border);
+  border-radius: 20px;
+  background: #f8fafc;
+  padding: 16px;
+}
+
+.buyerActivityGrid svg {
+  color: #2563eb;
+}
+
+.buyerActivityGrid strong {
+  color: #0f172a;
+}
+
+.buyerActivityGrid span {
+  color: var(--muted);
+  font-weight: 750;
+  line-height: 1.45;
+}
+
+@media (max-width: 1100px) {
+  .profileHeaderRow,
+  .sellerGrid,
+  .settingsLayout,
+  .dashboardHeader {
+    grid-template-columns: 1fr;
+    flex-direction: column;
+  }
+
+  .profileHeaderRow {
+    align-items: flex-start;
+    padding-right: 0;
+  }
+
+  .settingsActions,
+  .settingsMessage {
+    grid-column: auto;
+  }
+}
+
+@media (max-width: 720px) {
+  .profileMetrics,
+  .profileProducts,
+  .buyerActivityGrid,
+  .fieldGrid {
+    grid-template-columns: 1fr;
+  }
+
+  .profileHero {
+    min-height: 380px;
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: flex-end;
+    padding: 22px;
+  }
+
+  .editProfileButton {
+    position: relative;
+    top: auto;
+    right: auto;
+    order: -1;
+    margin-bottom: 18px;
+  }
+
+  .profileHeaderRow {
+    gap: 14px;
+  }
+
+  .profileAvatar {
+    width: 92px;
+    height: 92px;
+    border-radius: 24px;
+  }
+
+  .actions,
+  .settingsActions {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .actions a,
+  .settingsActions a,
+  .settingsActions button {
+    width: 100%;
+  }
+}
