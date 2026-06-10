@@ -2,16 +2,17 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { PointerEvent } from "react";
-import { LocateFixed, Navigation } from "lucide-react";
+import type { MouseEvent, PointerEvent } from "react";
+import { LocateFixed } from "lucide-react";
 import type { ProductSummary } from "@/components/catalog/types";
+import { createDetectedLocation, normalizeFindMeLocation, resolveLocationLabel } from "@/lib/location";
 
 type ProductMapProps = {
   products: ProductSummary[];
   compact?: boolean;
   title?: string;
   selectedProductId?: string;
-  onSelectProduct?: (id: string) => void;
+  onSelectProduct?: (id: string | undefined) => void;
 };
 
 type LatLng = {
@@ -21,6 +22,7 @@ type LatLng = {
 
 type FindMeLocation = Partial<LatLng> & {
   label?: string;
+  accuracy?: number;
 };
 
 const defaultCenter = { latitude: 19.5585, longitude: -99.2616 };
@@ -76,10 +78,12 @@ function getInitialZoom(products: ProductSummary[]) {
 export function ProductMap({ products, compact = false, title = "Productos cercanos", selectedProductId, onSelectProduct }: ProductMapProps) {
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const dragStartRef = useRef<{ x: number; y: number; center: LatLng } | null>(null);
+  const dragMovedRef = useRef(false);
   const [center, setCenter] = useState<LatLng>(() => getProductsCenter(products));
   const [zoom, setZoom] = useState(() => getInitialZoom(products));
   const [size, setSize] = useState({ width: 900, height: compact ? 300 : 420 });
   const [internalSelectedProductId, setInternalSelectedProductId] = useState<string | undefined>();
+  const [isExpanded, setIsExpanded] = useState(false);
   const [userLocation, setUserLocation] = useState<FindMeLocation | null>(null);
   const visibleProducts = products.slice(0, compact ? 8 : 28);
   const activeProductId = selectedProductId || internalSelectedProductId;
@@ -126,7 +130,7 @@ export function ProductMap({ products, compact = false, title = "Productos cerca
       try {
         const rawLocation = window.localStorage.getItem("findmeLocation");
         if (!rawLocation) return;
-        const parsed = JSON.parse(rawLocation) as FindMeLocation;
+        const parsed = normalizeFindMeLocation(JSON.parse(rawLocation) as FindMeLocation);
         setUserLocation(parsed);
         if (Number.isFinite(parsed.latitude) && Number.isFinite(parsed.longitude)) {
           setCenter({ latitude: Number(parsed.latitude), longitude: Number(parsed.longitude) });
@@ -138,7 +142,7 @@ export function ProductMap({ products, compact = false, title = "Productos cerca
 
     function syncLocation(event: Event) {
       const customEvent = event as CustomEvent<FindMeLocation>;
-      const nextLocation = customEvent.detail;
+      const nextLocation = normalizeFindMeLocation(customEvent.detail || {});
       setUserLocation(nextLocation);
       if (Number.isFinite(nextLocation.latitude) && Number.isFinite(nextLocation.longitude)) {
         setCenter({ latitude: Number(nextLocation.latitude), longitude: Number(nextLocation.longitude) });
@@ -150,6 +154,40 @@ export function ProductMap({ products, compact = false, title = "Productos cerca
     window.addEventListener("findme:location-change", syncLocation);
     return () => window.removeEventListener("findme:location-change", syncLocation);
   }, []);
+
+  useEffect(() => {
+    function focusProduct(productId?: string) {
+      if (!productId) return;
+      const product = products.find((item) => item.id === productId);
+      if (!product) return;
+      setInternalSelectedProductId(product.id);
+      onSelectProduct?.(product.id);
+      setCenter({ latitude: product.latitude, longitude: product.longitude });
+      setZoom((current) => Math.max(current, 14));
+    }
+
+    function handleMapFocus(event: Event) {
+      const detail = (event as CustomEvent<{ productId?: string; productIds?: string[] }>).detail || {};
+      focusProduct(detail.productId || detail.productIds?.[0]);
+    }
+
+    function readPendingFocus() {
+      try {
+        const pending = JSON.parse(window.localStorage.getItem("findmePendingMapFocus") || "null") as { productId?: string; productIds?: string[] } | null;
+        if (!pending) return;
+        focusProduct(pending.productId || pending.productIds?.[0]);
+      } catch {
+        window.localStorage.removeItem("findmePendingMapFocus");
+      }
+    }
+
+    const frame = window.requestAnimationFrame(readPendingFocus);
+    window.addEventListener("findme:map-focus", handleMapFocus);
+    return () => {
+      window.cancelAnimationFrame(frame);
+      window.removeEventListener("findme:map-focus", handleMapFocus);
+    };
+  }, [onSelectProduct, products]);
 
   const centerWorld = useMemo(() => lngLatToWorld(center, zoom), [center, zoom]);
   const topLeft = {
@@ -184,9 +222,15 @@ export function ProductMap({ products, compact = false, title = "Productos cerca
   }, [size.height, size.width, topLeft.x, topLeft.y, zoom]);
 
   function persistLocation(location: FindMeLocation) {
-    setUserLocation(location);
-    window.localStorage.setItem("findmeLocation", JSON.stringify(location));
-    window.dispatchEvent(new CustomEvent("findme:location-change", { detail: location }));
+    const normalizedLocation = normalizeFindMeLocation(location);
+    setUserLocation(normalizedLocation);
+    window.localStorage.setItem("findmeLocation", JSON.stringify(normalizedLocation));
+    window.dispatchEvent(new CustomEvent("findme:location-change", { detail: normalizedLocation }));
+  }
+
+  function clearSelection() {
+    setInternalSelectedProductId(undefined);
+    onSelectProduct?.(undefined);
   }
 
   function updateCurrentLocation() {
@@ -196,14 +240,13 @@ export function ProductMap({ products, compact = false, title = "Productos cerca
 
     navigator.geolocation.getCurrentPosition(
       (position) => {
-        const location = {
-          label: userLocation?.label,
-          latitude: position.coords.latitude,
-          longitude: position.coords.longitude
-        };
-        persistLocation(location);
-        setCenter({ latitude: location.latitude, longitude: location.longitude });
-        setZoom(14);
+        void (async () => {
+          const label = await resolveLocationLabel(position.coords.latitude, position.coords.longitude);
+          const location = createDetectedLocation(position.coords.latitude, position.coords.longitude, position.coords.accuracy, label);
+          persistLocation(location);
+          setCenter({ latitude: position.coords.latitude, longitude: position.coords.longitude });
+          setZoom(14);
+        })();
       },
       () => undefined,
       { enableHighAccuracy: true, timeout: 9000, maximumAge: 60000 }
@@ -211,12 +254,18 @@ export function ProductMap({ products, compact = false, title = "Productos cerca
   }
 
   function selectProduct(productId: string) {
+    if (productId === activeProductId) {
+      clearSelection();
+      return;
+    }
+
     setInternalSelectedProductId(productId);
     onSelectProduct?.(productId);
   }
 
   function handlePointerDown(event: PointerEvent<HTMLDivElement>) {
     if ((event.target as HTMLElement).closest("button, a")) return;
+    dragMovedRef.current = false;
     event.currentTarget.setPointerCapture(event.pointerId);
     dragStartRef.current = {
       x: event.clientX,
@@ -228,6 +277,9 @@ export function ProductMap({ products, compact = false, title = "Productos cerca
   function handlePointerMove(event: PointerEvent<HTMLDivElement>) {
     const dragStart = dragStartRef.current;
     if (!dragStart) return;
+    if (Math.abs(event.clientX - dragStart.x) > 3 || Math.abs(event.clientY - dragStart.y) > 3) {
+      dragMovedRef.current = true;
+    }
 
     const startWorld = lngLatToWorld(dragStart.center, zoom);
     const nextWorldX = startWorld.x - (event.clientX - dragStart.x);
@@ -242,16 +294,23 @@ export function ProductMap({ products, compact = false, title = "Productos cerca
     }
   }
 
-  return (
-    <section className={`product-map-card ${compact ? "compact" : ""}`}>
-      <header>
-        <div>
-          <span className="eyebrow"><Navigation size={15} /> Mapa local</span>
-          <h3>{title}</h3>
-        </div>
-        <span>{products.length} punto(s)</span>
-      </header>
+  function handleMapClick(event: MouseEvent<HTMLDivElement>) {
+    if (dragMovedRef.current) {
+      dragMovedRef.current = false;
+      return;
+    }
 
+    if ((event.target as HTMLElement).closest("button, a, .map-product-popup, .map-controls")) return;
+    clearSelection();
+  }
+
+  function toggleExpandedMap(event: MouseEvent<HTMLDivElement>) {
+    if ((event.target as HTMLElement).closest("button, a, .map-product-popup, .map-controls")) return;
+    setIsExpanded((current) => !current);
+  }
+
+  return (
+    <section className={`product-map-card ${compact ? "compact" : ""} ${isExpanded ? "expanded" : ""}`}>
       <div
         className="real-map interactive"
         ref={viewportRef}
@@ -259,6 +318,8 @@ export function ProductMap({ products, compact = false, title = "Productos cerca
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
         onPointerCancel={handlePointerUp}
+        onClick={handleMapClick}
+        onDoubleClick={toggleExpandedMap}
         role="application"
         aria-label={title}
       >

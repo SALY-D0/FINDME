@@ -11,6 +11,13 @@ import { FindBotWidget } from "@/components/chat/findbot-widget";
 import { createSupabaseBrowserClient } from "@/lib/supabase/browser";
 import { ensureUserProfile, fetchUserProfile, getRoleFromProfile, persistAccountRole } from "@/lib/auth";
 import {
+  createDetectedLocation,
+  defaultLocationLabel,
+  normalizeFindMeLocation,
+  resolveLocationLabel,
+  type FindMeLocation
+} from "@/lib/location";
+import {
   defaultUserAvatar,
   normalizeStoredUserProfile,
   userProfileStorageKey,
@@ -20,14 +27,6 @@ import {
 type AppShellProps = {
   children: React.ReactNode;
 };
-
-type FindMeLocation = {
-  label: string;
-  latitude?: number;
-  longitude?: number;
-};
-
-const defaultLocationLabel = "Centro, Atizapan de Zaragoza";
 
 function parseManualLocation(value: string, fallbackLabel: string): FindMeLocation | null {
   const cleanLocation = value.trim();
@@ -161,18 +160,28 @@ export function AppShell({ children }: AppShellProps) {
       try {
         const rawLocation = window.localStorage.getItem("findmeLocation");
         if (!rawLocation) return;
-        const parsed = JSON.parse(rawLocation) as Partial<FindMeLocation>;
-        if (parsed.label && !/mi ubicacion actual|ubicacion manual/i.test(parsed.label)) {
-          setLocationLabel(parsed.label);
-        }
+        const parsed = normalizeFindMeLocation(JSON.parse(rawLocation) as Partial<FindMeLocation>);
+        setLocationLabel(parsed.label);
+        window.localStorage.setItem("findmeLocation", JSON.stringify(parsed));
       } catch (error) {
         console.warn("No se pudo leer la ubicacion guardada:", error);
       }
     }
 
+    function syncLocation(event: Event) {
+      const customEvent = event as CustomEvent<Partial<FindMeLocation>>;
+      const nextLocation = normalizeFindMeLocation(customEvent.detail || {}, locationLabel);
+      setLocationLabel(nextLocation.label);
+      window.localStorage.setItem("findmeLocation", JSON.stringify(nextLocation));
+    }
+
     const frame = window.requestAnimationFrame(readStoredLocation);
-    return () => window.cancelAnimationFrame(frame);
-  }, []);
+    window.addEventListener("findme:location-change", syncLocation);
+    return () => {
+      window.cancelAnimationFrame(frame);
+      window.removeEventListener("findme:location-change", syncLocation);
+    };
+  }, [locationLabel]);
 
   const roleText = useMemo(() => (role === "seller" ? "Vista vendedor" : "Vista comprador"), [role]);
   const nextRoleText = useMemo(() => (role === "seller" ? "Cambiar a comprador" : "Cambiar a vendedor"), [role]);
@@ -210,9 +219,10 @@ export function AppShell({ children }: AppShellProps) {
   }
 
   function persistLocation(location: FindMeLocation) {
-    window.localStorage.setItem("findmeLocation", JSON.stringify(location));
-    setLocationLabel(location.label);
-    window.dispatchEvent(new CustomEvent("findme:location-change", { detail: location }));
+    const normalizedLocation = normalizeFindMeLocation(location, locationLabel);
+    window.localStorage.setItem("findmeLocation", JSON.stringify(normalizedLocation));
+    setLocationLabel(normalizedLocation.label);
+    window.dispatchEvent(new CustomEvent("findme:location-change", { detail: normalizedLocation }));
   }
 
   function openManualLocation() {
@@ -243,13 +253,12 @@ export function AppShell({ children }: AppShellProps) {
     setLocationError("");
     navigator.geolocation.getCurrentPosition(
       (position) => {
-        persistLocation({
-          label: "Mi ubicacion exacta",
-          latitude: Number(position.coords.latitude.toFixed(6)),
-          longitude: Number(position.coords.longitude.toFixed(6))
-        });
-        setIsLocating(false);
-        setIsLocationDialogOpen(false);
+        void (async () => {
+          const label = await resolveLocationLabel(position.coords.latitude, position.coords.longitude);
+          persistLocation(createDetectedLocation(position.coords.latitude, position.coords.longitude, position.coords.accuracy, label));
+          setIsLocating(false);
+          setIsLocationDialogOpen(false);
+        })();
       },
       (error) => {
         setLocationError(error.message || "No se pudo detectar tu ubicacion.");

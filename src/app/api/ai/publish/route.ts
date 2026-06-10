@@ -3,6 +3,7 @@ import { z } from "zod";
 import { autoPublisherGeneratedSchema } from "@/lib/integrations/auto-publisher";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { normalizeAccountRole } from "@/lib/roles";
+import { fallbackProductImage } from "@/lib/products";
 
 const publishSchema = z.object({
   generated: autoPublisherGeneratedSchema,
@@ -12,6 +13,44 @@ const publishSchema = z.object({
     longitud: z.number().nullable().optional()
   }).default({})
 });
+
+async function parsePublishPayload(request: Request) {
+  const contentType = request.headers.get("content-type") || "";
+
+  if (contentType.includes("multipart/form-data")) {
+    const formData = await request.formData();
+    const generated = JSON.parse(String(formData.get("generated") || "{}"));
+    const input = JSON.parse(String(formData.get("input") || "{}"));
+    const image = formData.get("imagen");
+
+    return {
+      payload: publishSchema.parse({ generated, input }),
+      image: image instanceof File && image.size > 0 ? image : null
+    };
+  }
+
+  return {
+    payload: publishSchema.parse(await request.json()),
+    image: null
+  };
+}
+
+async function uploadProductImage(supabase: Awaited<ReturnType<typeof createSupabaseServerClient>>, userId: string, image: File | null) {
+  if (!image) return null;
+
+  const extension = image.name.split(".").pop()?.toLowerCase().replace(/[^a-z0-9]/g, "") || "jpg";
+  const path = `${userId}/${Date.now()}-${crypto.randomUUID()}.${extension}`;
+  const { error } = await supabase.storage.from("productos-imagenes").upload(path, image, {
+    cacheControl: "3600",
+    upsert: false,
+    contentType: image.type || "image/jpeg"
+  });
+
+  if (error) throw error;
+
+  const { data } = supabase.storage.from("productos-imagenes").getPublicUrl(path);
+  return data.publicUrl;
+}
 
 export async function POST(request: Request) {
   try {
@@ -32,7 +71,8 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Solo vendedores pueden publicar productos." }, { status: 403 });
     }
 
-    const payload = publishSchema.parse(await request.json());
+    const { payload, image } = await parsePublishPayload(request);
+    const imageUrl = await uploadProductImage(supabase, user.id, image);
     const { data, error } = await supabase
       .from("productos")
       .insert({
@@ -42,6 +82,7 @@ export async function POST(request: Request) {
         precio: payload.generated.precio_sugerido,
         categoria: payload.generated.categoria,
         condicion: payload.generated.condicion,
+        imagen_url: imageUrl || fallbackProductImage,
         estado: payload.generated.estado,
         municipio: payload.input.municipio || "Ciudad Lopez Mateos",
         latitud: payload.input.latitud ?? null,

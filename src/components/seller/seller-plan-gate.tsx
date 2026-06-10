@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Crown, LockKeyhole, Sparkles } from "lucide-react";
 import { createSupabaseBrowserClient } from "@/lib/supabase/browser";
 import {
+  highestSellerPlan,
   meetsSellerPlan,
   normalizeSellerPlan,
   sellerPlanLabels,
@@ -53,12 +54,16 @@ export function useSellerPlan(requiredPlan: SellerPlanCode = "local_pro") {
         .select("codigo_plan,estado")
         .eq("user_id", user.id)
         .in("estado", ["activa", "demo"])
+        .order("inicio", { ascending: false, nullsFirst: false })
+        .order("creado_en", { ascending: false, nullsFirst: false })
+        .limit(1)
         .maybeSingle();
 
       if (data?.codigo_plan) {
         const remotePlan = normalizeSellerPlan(data.codigo_plan);
-        persistSellerPlan(remotePlan);
-        setPlan(remotePlan);
+        const resolvedPlan = highestSellerPlan(storedPlan, remotePlan);
+        persistSellerPlan(resolvedPlan);
+        setPlan(resolvedPlan);
       }
     } catch (error) {
       console.warn("No se pudo sincronizar el plan del vendedor:", error);

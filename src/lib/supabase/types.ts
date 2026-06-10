@@ -238,6 +238,12 @@ export type Database = {
         color_principal: string | null;
         prompt: string | null;
         imagen_svg: string | null;
+        imagen_url: string | null;
+        prompt_usado: string | null;
+        proveedor: string | null;
+        generado_en: string | null;
+        error: string | null;
+        metadata: Json | null;
         estado: string | null;
         creado_en: string | null;
       }, {
@@ -250,6 +256,12 @@ export type Database = {
         color_principal?: string | null;
         prompt?: string | null;
         imagen_svg?: string | null;
+        imagen_url?: string | null;
+        prompt_usado?: string | null;
+        proveedor?: string | null;
+        generado_en?: string | null;
+        error?: string | null;
+        metadata?: Json | null;
         estado?: string | null;
       }>;
       anuncios_banners: Table<{

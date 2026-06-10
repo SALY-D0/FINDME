@@ -1,9 +1,10 @@
 "use client";
 
 /* eslint-disable @next/next/no-img-element */
-import { useMemo, useState } from "react";
-import { Download, ImagePlus, Palette, Save, Sparkles } from "lucide-react";
+import { FormEvent, useEffect, useState } from "react";
+import { Download, ImagePlus, LoaderCircle, Palette, Sparkles, UploadCloud } from "lucide-react";
 import { createSupabaseBrowserClient } from "@/lib/supabase/browser";
+import { localProfileStorageKey, normalizeLocalProfile } from "@/lib/local-profile";
 import { PlanGateNotice, PlanPill, useSellerPlan } from "@/components/seller/seller-plan-gate";
 import styles from "./seller-experience.module.css";
 
@@ -15,112 +16,27 @@ type BannerHistoryItem = {
   subtitle: string;
   format: BannerFormat;
   color: string;
-  svg: string;
+  imageUrl: string;
+  provider: string;
+  promptUsed: string;
   createdAt: string;
+};
+
+type GeneratedBanner = BannerHistoryItem & {
+  bannerId: string;
 };
 
 const colorOptions = ["#2563eb", "#10b981", "#ef4444", "#f59e0b", "#7c3aed", "#0f172a"];
 
-function escapeSvg(value = "") {
-  return value.replace(/[&<>"']/g, (char) => ({
-    "&": "&amp;",
-    "<": "&lt;",
-    ">": "&gt;",
-    "\"": "&quot;",
-    "'": "&apos;"
-  }[char] || char));
-}
-
-function getSize(format: BannerFormat) {
-  if (format === "story") return { width: 1080, height: 1920 };
-  if (format === "square") return { width: 1080, height: 1080 };
-  return { width: 1600, height: 720 };
-}
-
-function wrapText(value: string, maxChars: number) {
-  const words = value.split(/\s+/).filter(Boolean);
-  const lines: string[] = [];
-  let current = "";
-
-  words.forEach((word) => {
-    const next = current ? `${current} ${word}` : word;
-    if (next.length > maxChars && current) {
-      lines.push(current);
-      current = word;
-      return;
-    }
-
-    current = next;
-  });
-
-  if (current) lines.push(current);
-  return lines.slice(0, 3);
-}
-
-function inferSubtitle(prompt: string, fallback: string) {
-  const normalized = prompt.toLowerCase();
-  if (normalized.includes("descuento") || normalized.includes("oferta")) return "Oferta local por tiempo limitado";
-  if (normalized.includes("nuevo")) return "Nuevo en FindMe cerca de tu zona";
-  if (normalized.includes("servicio")) return "Servicio confiable para compradores locales";
-  return fallback || "Encuentra este negocio en FindMe!";
-}
-
-function makeBannerSvg(input: {
-  title: string;
-  subtitle: string;
-  prompt: string;
-  format: BannerFormat;
-  color: string;
-  business: string;
-}) {
-  const size = getSize(input.format);
-  const titleLines = wrapText(input.title || "Promocion FindMe", input.format === "story" ? 22 : 34);
-  const subtitle = inferSubtitle(input.prompt, input.subtitle);
-  const titleFont = input.format === "story" ? 76 : input.format === "square" ? 70 : 64;
-  const subtitleFont = input.format === "story" ? 34 : 28;
-  const left = input.format === "story" ? 82 : 86;
-  const top = input.format === "story" ? 520 : input.format === "square" ? 330 : 180;
-  const lineGap = titleFont * 1.05;
-  const accent = input.color;
-
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${size.width}" height="${size.height}" viewBox="0 0 ${size.width} ${size.height}">
-  <defs>
-    <linearGradient id="bg" x1="0" x2="1" y1="0" y2="1">
-      <stop offset="0" stop-color="#0f172a"/>
-      <stop offset="0.62" stop-color="${escapeSvg(accent)}"/>
-      <stop offset="1" stop-color="#111827"/>
-    </linearGradient>
-    <radialGradient id="glow" cx="72%" cy="28%" r="55%">
-      <stop offset="0" stop-color="rgba(255,255,255,.38)"/>
-      <stop offset="1" stop-color="rgba(255,255,255,0)"/>
-    </radialGradient>
-  </defs>
-  <rect width="100%" height="100%" fill="url(#bg)"/>
-  <rect width="100%" height="100%" fill="url(#glow)"/>
-  <circle cx="${size.width - 170}" cy="${input.format === "story" ? 360 : 130}" r="${input.format === "story" ? 270 : 190}" fill="rgba(255,255,255,.13)"/>
-  <circle cx="${size.width - 120}" cy="${input.format === "story" ? 1550 : size.height - 90}" r="${input.format === "story" ? 220 : 130}" fill="rgba(255,255,255,.08)"/>
-  <text x="${left}" y="${input.format === "story" ? 190 : 96}" fill="rgba(255,255,255,.86)" font-family="Inter, Arial, sans-serif" font-size="26" font-weight="800">FindMe! Local</text>
-  <text x="${left}" y="${input.format === "story" ? 250 : 138}" fill="#ffffff" font-family="Inter, Arial, sans-serif" font-size="32" font-weight="900">${escapeSvg(input.business || "Negocio local")}</text>
-  ${titleLines.map((line, index) => `<text x="${left}" y="${top + index * lineGap}" fill="#ffffff" font-family="Inter, Arial, sans-serif" font-size="${titleFont}" font-weight="900">${escapeSvg(line)}</text>`).join("")}
-  <text x="${left}" y="${top + titleLines.length * lineGap + 44}" fill="rgba(255,255,255,.88)" font-family="Inter, Arial, sans-serif" font-size="${subtitleFont}" font-weight="650">${escapeSvg(subtitle)}</text>
-  <rect x="${left}" y="${top + titleLines.length * lineGap + 92}" width="${input.format === "story" ? 420 : 360}" height="74" rx="24" fill="#ffffff"/>
-  <text x="${left + 34}" y="${top + titleLines.length * lineGap + 140}" fill="${escapeSvg(accent)}" font-family="Inter, Arial, sans-serif" font-size="28" font-weight="900">Ver en FindMe</text>
-</svg>`;
-}
-
-function svgDataUrl(svg: string) {
-  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
-}
-
 export function BannerGenerator() {
   const { allowed } = useSellerPlan("local_pro");
   const [title, setTitle] = useState("Promocion especial de temporada");
-  const [subtitle, setSubtitle] = useState("");
+  const [subtitle, setSubtitle] = useState("Solo esta semana");
   const [prompt, setPrompt] = useState("Oferta local para atraer compradores cercanos");
   const [business, setBusiness] = useState("Mi negocio FindMe");
   const [format, setFormat] = useState<BannerFormat>("wide");
   const [color, setColor] = useState(colorOptions[0]);
-  const [generatedSvg, setGeneratedSvg] = useState("");
+  const [generatedBanner, setGeneratedBanner] = useState<GeneratedBanner | null>(null);
   const [history, setHistory] = useState<BannerHistoryItem[]>(() => {
     if (typeof window === "undefined") return [];
 
@@ -131,91 +47,157 @@ export function BannerGenerator() {
     }
   });
   const [message, setMessage] = useState("");
+  const [isGenerating, setIsGenerating] = useState(false);
+  const [isApplying, setIsApplying] = useState(false);
 
-  const previewSrc = useMemo(() => generatedSvg ? svgDataUrl(generatedSvg) : "", [generatedSvg]);
+  useEffect(() => {
+    async function loadBusinessName() {
+      try {
+        const supabase = createSupabaseBrowserClient();
+        const { data: { user } } = await supabase.auth.getUser();
+        if (!user) return;
 
-  function generateBanner() {
-    if (!allowed) {
-      setMessage("Mejora a Local Pro para generar banners IA.");
-      return "";
-    }
-
-    const svg = makeBannerSvg({ title, subtitle, prompt, format, color, business });
-    setGeneratedSvg(svg);
-    setMessage("Banner IA generado. Puedes guardarlo o descargarlo.");
-    return svg;
-  }
-
-  async function saveBanner() {
-    const svg = generatedSvg || generateBanner();
-    if (!svg || !allowed) return;
-
-    const item: BannerHistoryItem = {
-      id: crypto.randomUUID(),
-      title,
-      subtitle: inferSubtitle(prompt, subtitle),
-      format,
-      color,
-      svg,
-      createdAt: new Date().toISOString()
-    };
-
-    const nextHistory = [item, ...history].slice(0, 8);
-    setHistory(nextHistory);
-    window.localStorage.setItem("findmeGeneratedBanners", JSON.stringify(nextHistory));
-
-    try {
-      const supabase = createSupabaseBrowserClient();
-      const {
-        data: { user }
-      } = await supabase.auth.getUser();
-
-      if (user) {
         const { data: local } = await supabase
           .from("negocios_locales")
-          .select("id")
+          .select("nombre")
           .eq("user_id", user.id)
           .limit(1)
           .maybeSingle();
 
-        await supabase.from("banners_ia").insert({
-          user_id: user.id,
-          negocio_id: local?.id || null,
-          titulo: title,
-          subtitulo: item.subtitle,
-          formato: format,
-          color_principal: color,
-          prompt,
-          imagen_svg: svg,
-          estado: "borrador"
-        });
-
-        await supabase.from("anuncios_banners").insert({
-          negocio_id: local?.id || null,
-          titulo: title,
-          subtitulo: item.subtitle,
-          imagen_url: svgDataUrl(svg),
-          enlace_url: "/local",
-          cta_text: "Ver local",
-          estado: "borrador"
-        });
+        if (local?.nombre) setBusiness(local.nombre);
+      } catch {
+        // El nombre manual sigue siendo suficiente para generar el banner.
       }
-    } catch (error) {
-      console.warn("Banner guardado solo localmente:", error);
     }
 
-    setMessage("Banner guardado en historial.");
+    loadBusinessName();
+  }, []);
+
+  function addToHistory(item: GeneratedBanner) {
+    const historyItem: BannerHistoryItem = {
+      id: item.id,
+      title: item.title,
+      subtitle: item.subtitle,
+      format: item.format,
+      color: item.color,
+      imageUrl: item.imageUrl,
+      provider: item.provider,
+      promptUsed: item.promptUsed,
+      createdAt: item.createdAt
+    };
+    const nextHistory = [historyItem, ...history.filter((banner) => banner.imageUrl !== item.imageUrl)].slice(0, 8);
+    setHistory(nextHistory);
+    window.localStorage.setItem("findmeGeneratedBanners", JSON.stringify(nextHistory));
   }
 
-  function downloadBanner() {
-    const svg = generatedSvg || generateBanner();
-    if (!svg) return;
+  async function generateBanner(event?: FormEvent<HTMLFormElement>) {
+    event?.preventDefault();
+    if (!allowed) {
+      setMessage("Mejora a Local Pro para generar banners IA.");
+      return;
+    }
 
-    const link = document.createElement("a");
-    link.href = URL.createObjectURL(new Blob([svg], { type: "image/svg+xml" }));
-    link.download = "findme-banner-ia.svg";
-    link.click();
-    URL.revokeObjectURL(link.href);
+    setIsGenerating(true);
+    setMessage("Generando banner con IA...");
+
+    try {
+      const response = await fetch("/api/ai/banner", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          title,
+          subtitle,
+          prompt,
+          business,
+          format,
+          color
+        })
+      });
+      const payload = await response.json().catch(() => null);
+
+      if (!response.ok || !payload?.success) {
+        throw new Error(payload?.error || "No se pudo generar el banner.");
+      }
+
+      const item: GeneratedBanner = {
+        id: payload.bannerId,
+        bannerId: payload.bannerId,
+        title,
+        subtitle,
+        format,
+        color,
+        imageUrl: payload.bannerUrl,
+        provider: payload.provider || "n8n",
+        promptUsed: payload.promptUsed || prompt,
+        createdAt: payload.generatedAt || new Date().toISOString()
+      };
+      setGeneratedBanner(item);
+      addToHistory(item);
+      setMessage("Banner generado y guardado. Puedes aplicarlo a tu local o descargarlo.");
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "No se pudo generar el banner.");
+    } finally {
+      setIsGenerating(false);
+    }
+  }
+
+  async function applyToLocal() {
+    if (!generatedBanner) {
+      setMessage("Primero genera un banner.");
+      return;
+    }
+
+    setIsApplying(true);
+    setMessage("Actualizando portada del local...");
+
+    try {
+      const response = await fetch("/api/ai/banner", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          bannerId: generatedBanner.bannerId,
+          bannerUrl: generatedBanner.imageUrl
+        })
+      });
+      const payload = await response.json().catch(() => null);
+
+      if (!response.ok || !payload?.success) {
+        throw new Error(payload?.error || "No se pudo aplicar el banner.");
+      }
+
+      try {
+        const stored = normalizeLocalProfile(JSON.parse(window.localStorage.getItem(localProfileStorageKey) || "null"));
+        window.localStorage.setItem(localProfileStorageKey, JSON.stringify({ ...stored, banner: payload.bannerUrl }));
+        window.dispatchEvent(new CustomEvent("findme:local-profile-change", { detail: { ...stored, banner: payload.bannerUrl } }));
+      } catch {
+        // La base de datos ya quedo actualizada; el cache local se refrescara al volver a cargar.
+      }
+
+      setMessage("Banner aplicado como portada de tu local.");
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "No se pudo aplicar el banner.");
+    } finally {
+      setIsApplying(false);
+    }
+  }
+
+  async function downloadBanner() {
+    if (!generatedBanner?.imageUrl) {
+      setMessage("Primero genera un banner.");
+      return;
+    }
+
+    try {
+      const response = await fetch(generatedBanner.imageUrl);
+      const blob = await response.blob();
+      const link = document.createElement("a");
+      link.href = URL.createObjectURL(blob);
+      link.download = `findme-banner-${generatedBanner.format}.png`;
+      link.click();
+      URL.revokeObjectURL(link.href);
+    } catch {
+      window.open(generatedBanner.imageUrl, "_blank", "noopener,noreferrer");
+    }
   }
 
   return (
@@ -232,7 +214,7 @@ export function BannerGenerator() {
       <PlanGateNotice featureName="Banners IA" requiredPlan="local_pro" />
 
       <div className={`${styles.toolWorkbench} ${styles.bannerWorkbench}`}>
-        <form className={styles.toolPanel} onSubmit={(event) => { event.preventDefault(); generateBanner(); }}>
+        <form className={styles.toolPanel} onSubmit={generateBanner}>
           <h2 className={styles.panelTitle}><Sparkles size={19} /> Generador</h2>
           <label className={styles.field}>
             <span className={styles.fieldLabel}>Titulo principal</span>
@@ -271,21 +253,46 @@ export function BannerGenerator() {
               <button className={`${styles.colorSwatch} ${option === color ? styles.active : ""}`} key={option} type="button" onClick={() => setColor(option)} style={{ backgroundColor: option }} aria-label={`Usar color ${option}`} />
             ))}
           </div>
-          <button className="primary-action full" type="submit" disabled={!allowed}><Sparkles size={18} /> Generar banner</button>
-          <button className="secondary-action full" type="button" onClick={saveBanner} disabled={!allowed}><Save size={18} /> Guardar</button>
-          <button className="secondary-action full" type="button" onClick={downloadBanner} disabled={!allowed}><Download size={18} /> Descargar SVG</button>
+          <button className="primary-action full" type="submit" disabled={!allowed || isGenerating}>
+            {isGenerating ? <LoaderCircle className="spin" size={18} /> : <Sparkles size={18} />}
+            {isGenerating ? "Generando..." : "Generar banner IA"}
+          </button>
           {message ? <div className="inline-message">{message}</div> : null}
         </form>
 
         <section className={styles.previewPanel}>
           <h2 className={styles.panelTitle}><Palette size={19} /> Vista previa</h2>
-          {previewSrc ? <img className={styles.previewImage} src={previewSrc} alt="Banner generado" /> : <div className="empty-state">Genera un banner para ver la vista previa.</div>}
+          {generatedBanner?.imageUrl ? (
+            <>
+              <img className={styles.previewImage} src={generatedBanner.imageUrl} alt="Banner generado" />
+              <div className={styles.bannerActions}>
+                <button className="primary-action" type="button" onClick={applyToLocal} disabled={isApplying}>
+                  {isApplying ? <LoaderCircle className="spin" size={18} /> : <UploadCloud size={18} />}
+                  {isApplying ? "Aplicando..." : "Usar como portada del local"}
+                </button>
+                <button className="secondary-action" type="button" onClick={downloadBanner}>
+                  <Download size={18} /> Descargar para uso personal
+                </button>
+              </div>
+              <p className={styles.mutedCopy}>Proveedor: {generatedBanner.provider} · {new Date(generatedBanner.createdAt).toLocaleString("es-MX")}</p>
+            </>
+          ) : (
+            <div className="empty-state">Genera un banner para ver la vista previa.</div>
+          )}
           <div className={styles.toolHistory}>
             <h3>Historial local</h3>
             <div className={styles.historyGrid}>
               {history.length ? history.map((item) => (
-                <button className={styles.historyButton} key={item.id} type="button" onClick={() => setGeneratedSvg(item.svg)}>
-                  <img src={svgDataUrl(item.svg)} alt={item.title} />
+                <button
+                  className={styles.historyButton}
+                  key={item.id}
+                  type="button"
+                  onClick={() => setGeneratedBanner({
+                    ...item,
+                    bannerId: item.id
+                  })}
+                >
+                  <img src={item.imageUrl} alt={item.title} />
                   <span>{item.title}</span>
                 </button>
               )) : <p className={styles.mutedCopy}>Aun no hay banners guardados.</p>}

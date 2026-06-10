@@ -7,12 +7,14 @@ import { createSupabaseBrowserClient } from "@/lib/supabase/browser";
 import { fallbackProducts, fetchCatalogProducts, filterCatalogProducts } from "@/lib/catalog-data";
 import { ProductMap } from "@/components/maps/product-map";
 import type { ProductSummary } from "@/components/catalog/types";
+import { getProductSearchMatches, type ProductSearchCandidate } from "@/lib/product-matching";
 
 const categories = ["Todas", "Herramientas", "Tecnologia", "Hogar", "Belleza", "Automotriz", "Mascotas", "Comida", "Papeleria"];
 
 type BotMessage = {
   from: "user" | "bot";
   text: string;
+  products?: ProductSummary[];
 };
 
 type NearbyView = "locales" | "productos";
@@ -59,9 +61,65 @@ export function NearbyExplorer() {
   );
   const selectedProduct = mapProducts.find((product) => product.id === selectedProductId);
 
+  function serializeProduct(product: ProductSummary): ProductSearchCandidate {
+    return {
+      id: product.id,
+      title: product.title,
+      description: product.description,
+      category: product.category,
+      condition: product.condition,
+      image: product.image,
+      seller: product.seller,
+      distance: product.distance,
+      municipality: product.municipality,
+      price: product.price,
+      latitude: product.latitude,
+      longitude: product.longitude,
+      isBusiness: product.isBusiness,
+      localHref: product.localHref
+    };
+  }
+
+  function focusProducts(productIds: string[], searchQuery?: string) {
+    if (!productIds.length) return;
+    setActiveView("productos");
+    setSelectedProductId(productIds[0]);
+    if (searchQuery) setQuery(searchQuery);
+    const detail = { productIds, productId: productIds[0], query: searchQuery };
+    window.localStorage.setItem("findmePendingMapFocus", JSON.stringify(detail));
+    window.dispatchEvent(new CustomEvent("findme:map-focus", { detail }));
+  }
+
   useEffect(() => {
     setVisibleCount(6);
   }, [activeCategory, query]);
+
+  useEffect(() => {
+    function handleMapFocus(event: Event) {
+      const detail = (event as CustomEvent<{ productId?: string; productIds?: string[]; query?: string }>).detail || {};
+      const productIds = detail.productIds?.length ? detail.productIds : detail.productId ? [detail.productId] : [];
+      focusProducts(productIds, detail.query);
+    }
+
+    function readPendingFocus() {
+      try {
+        const pending = JSON.parse(window.localStorage.getItem("findmePendingMapFocus") || "null") as { productId?: string; productIds?: string[]; query?: string } | null;
+        if (!pending) return;
+        const productIds = pending.productIds?.length ? pending.productIds : pending.productId ? [pending.productId] : [];
+        if (!productIds.length) return;
+        focusProducts(productIds, pending.query);
+      } catch {
+        window.localStorage.removeItem("findmePendingMapFocus");
+      }
+    }
+
+    const frame = window.requestAnimationFrame(readPendingFocus);
+    window.addEventListener("findme:map-focus", handleMapFocus);
+    return () => {
+      window.cancelAnimationFrame(frame);
+      window.removeEventListener("findme:map-focus", handleMapFocus);
+    };
+  }, []);
 
   async function askFindBot(event?: FormEvent<HTMLFormElement>, suggestion?: string) {
     event?.preventDefault();
@@ -72,6 +130,8 @@ export function NearbyExplorer() {
     setMessages((current) => [...current, { from: "user", text: cleanQuery }]);
     setBotQuery("");
     setQuery(cleanQuery);
+    setActiveView("productos");
+    const localMatches = getProductSearchMatches(cleanQuery, products, 4);
 
     try {
       const response = await fetch("/api/ai/map-assistant", {
@@ -79,24 +139,25 @@ export function NearbyExplorer() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           query: cleanQuery,
-          products: products.map((product) => ({
-            title: product.title,
-            category: product.category,
-            seller: product.seller,
-            distance: product.distance,
-            municipality: product.municipality,
-            price: product.price
-          }))
+          products: products.map(serializeProduct)
         })
       });
 
       const payload = await response.json();
       if (!response.ok) throw new Error(payload.error || "FindBot no respondio.");
-      setMessages((current) => [...current, { from: "bot", text: payload.reply }]);
+      const matchedIds = ((payload.matches || []) as ProductSearchCandidate[]).map((product) => product.id);
+      const matchedProducts = matchedIds.length
+        ? products.filter((product) => matchedIds.includes(product.id))
+        : localMatches;
+
+      focusProducts(matchedProducts.map((product) => product.id), cleanQuery);
+      setMessages((current) => [...current, { from: "bot", text: payload.reply, products: matchedProducts }]);
     } catch (error) {
+      focusProducts(localMatches.map((product) => product.id), cleanQuery);
       setMessages((current) => [...current, {
         from: "bot",
-        text: error instanceof Error ? error.message : "No pude consultar IA, pero ya aplique tu busqueda al mapa."
+        text: error instanceof Error ? error.message : "No pude consultar IA, pero ya aplique tu busqueda al mapa.",
+        products: localMatches
       }]);
     } finally {
       setBotLoading(false);
@@ -204,7 +265,30 @@ export function NearbyExplorer() {
 
           <div className="radar-chat-feed">
             {messages.map((message, index) => (
-              <p className={`bot-message ${message.from}`} key={`${message.from}-${index}`}>{message.text}</p>
+              <div className={`bot-message-wrap ${message.from}`} key={`${message.from}-${index}`}>
+                <p className={`bot-message ${message.from}`}>{message.text}</p>
+                {message.products?.length ? (
+                  <div className="radar-product-results">
+                    {message.products.map((product) => (
+                      <article className="radar-product-card" key={product.id}>
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img src={product.image} alt={product.title} />
+                        <div>
+                          <strong>{product.title}</strong>
+                          <span>{product.seller}</span>
+                          <b>${product.price.toLocaleString("es-MX")} · {product.distance} km</b>
+                          <div>
+                            <Link href={`/productos/${product.id}`}>Ver producto</Link>
+                            <button type="button" onClick={() => focusProducts([product.id], product.title)}>
+                              <MapPin size={14} /> Ver punto
+                            </button>
+                          </div>
+                        </div>
+                      </article>
+                    ))}
+                  </div>
+                ) : null}
+              </div>
             ))}
             {botLoading ? <p className="bot-message bot">Pensando con IA...</p> : null}
           </div>

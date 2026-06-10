@@ -19,7 +19,8 @@ export type ProductWithSeller = ProductRow & {
   } | null;
 };
 
-export const fallbackProductImage = "https://images.unsplash.com/photo-1516321318423-f06f85e504b3?w=1200";
+export const fallbackProductImage = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='1200' height='800' viewBox='0 0 1200 800'%3E%3Crect width='1200' height='800' fill='%23f4f7fb'/%3E%3Crect x='430' y='260' width='340' height='240' rx='36' fill='%23ffffff' stroke='%23d7dfeb' stroke-width='8'/%3E%3Cpath d='M500 455l70-82 55 63 42-46 80 95H470z' fill='%23554df6' opacity='.86'/%3E%3Ccircle cx='690' cy='335' r='32' fill='%2310b981' opacity='.85'/%3E%3Ctext x='600' y='575' text-anchor='middle' font-family='Arial, sans-serif' font-size='48' font-weight='700' fill='%23111827'%3EProducto sin foto%3C/text%3E%3Ctext x='600' y='630' text-anchor='middle' font-family='Arial, sans-serif' font-size='30' fill='%236b7280'%3EFindMe%3C/text%3E%3C/svg%3E";
+const oldLaptopFallbackImage = "images.unsplash.com/photo-1516321318423";
 
 export function formatCurrency(value: number | null | undefined) {
   return new Intl.NumberFormat("es-MX", {
@@ -34,5 +35,7 @@ export function getProductSeller(product: ProductWithSeller) {
 }
 
 export function getProductImage(product: Pick<ProductRow, "imagen_url">) {
-  return product.imagen_url || fallbackProductImage;
+  return product.imagen_url && !product.imagen_url.includes(oldLaptopFallbackImage)
+    ? product.imagen_url
+    : fallbackProductImage;
 }

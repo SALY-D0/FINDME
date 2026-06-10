@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
-import { Box, ChevronLeft, ChevronRight, Compass, MapPin, MessageCircle, Plus, Search, ShieldHalf, Sparkles, Store } from "lucide-react";
+import { Box, ChevronLeft, ChevronRight, Compass, MapPin, MessageCircle, Plus, Search, ShieldHalf, Sparkles, Store, X } from "lucide-react";
 import { createSupabaseBrowserClient } from "@/lib/supabase/browser";
 import { normalizeAccountRole, type AccountRole } from "@/lib/roles";
 import { ProductCard } from "@/components/catalog/product-card";
@@ -45,6 +45,7 @@ export function HomeCatalog() {
   const [role, setRole] = useState<AccountRole>("buyer");
   const [activeSlide, setActiveSlide] = useState(0);
   const [showNearbyMap, setShowNearbyMap] = useState(false);
+  const [focusedMapProductIds, setFocusedMapProductIds] = useState<string[] | null>(null);
 
   useEffect(() => {
     function syncRole() {
@@ -56,16 +57,28 @@ export function HomeCatalog() {
       setQuery(customEvent.detail?.query || "");
     }
 
+    function openMapFromBot(event: Event) {
+      const detail = (event as CustomEvent<{ productIds?: string[]; productId?: string }>).detail || {};
+      const productIds = detail.productIds?.length ? detail.productIds : detail.productId ? [detail.productId] : [];
+      setFocusedMapProductIds(productIds.length ? productIds : null);
+      setShowNearbyMap(true);
+      window.requestAnimationFrame(() => {
+        document.getElementById("home-nearby-panel")?.scrollIntoView({ behavior: "smooth", block: "start" });
+      });
+    }
+
     const frame = window.requestAnimationFrame(syncRole);
     window.addEventListener("findme:role-change", syncRole);
     window.addEventListener("storage", syncRole);
     window.addEventListener("findme:catalog-search", syncSearch);
+    window.addEventListener("findme:open-nearby-map", openMapFromBot);
 
     return () => {
       window.cancelAnimationFrame(frame);
       window.removeEventListener("findme:role-change", syncRole);
       window.removeEventListener("storage", syncRole);
       window.removeEventListener("findme:catalog-search", syncSearch);
+      window.removeEventListener("findme:open-nearby-map", openMapFromBot);
     };
   }, []);
 
@@ -96,6 +109,11 @@ export function HomeCatalog() {
       return true;
     });
   }, [activeFilter, products, query]);
+  const nearbyMapProducts = useMemo(() => {
+    if (!focusedMapProductIds?.length) return filteredProducts;
+    const focused = products.filter((product) => focusedMapProductIds.includes(product.id));
+    return focused.length ? focused : filteredProducts;
+  }, [filteredProducts, focusedMapProductIds, products]);
 
   const totalValue = products.reduce((sum, product) => sum + product.price, 0);
   const slide = buyerSlides[activeSlide];
@@ -214,20 +232,37 @@ export function HomeCatalog() {
             </section>
           ) : (
             <>
-              <section className="buyer-discovery">
-                <button className="map-toggle-btn" type="button" onClick={() => setShowNearbyMap((isVisible) => !isVisible)}>
-                  <MapPin size={17} /> {showNearbyMap ? "Ocultar mapa" : "Mostrar mapa cercano"}
-                </button>
-                <h3>Explora cerca de ti</h3>
+              <section className={`buyer-discovery ${showNearbyMap ? "map-only" : ""}`}>
                 {showNearbyMap ? (
-                  <ProductMap products={filteredProducts} compact title="Productos cercanos" />
+                  <>
+                    <button
+                      className="map-hide-btn"
+                      type="button"
+                      onClick={() => {
+                        setFocusedMapProductIds(null);
+                        setShowNearbyMap(false);
+                      }}
+                    >
+                      <X size={16} /> Ocultar mapa
+                    </button>
+                    <ProductMap products={nearbyMapProducts} compact title="Productos cercanos" />
+                  </>
                 ) : (
-                  <div className="discovery-list">
-                    <Link href="/explorar-cerca"><Compass size={17} /> Negocios cercanos</Link>
-                    <Link href="/puntos-seguros"><ShieldHalf size={17} /> Puntos seguros</Link>
-                    <Link href="/chat"><MessageCircle size={17} /> Mensajes</Link>
-                    <span><MapPin size={17} /> Ciudad Lopez Mateos</span>
-                  </div>
+                  <>
+                    <button className="map-toggle-btn" type="button" onClick={() => {
+                      setFocusedMapProductIds(null);
+                      setShowNearbyMap(true);
+                    }}>
+                      <MapPin size={17} /> Mostrar mapa cercano
+                    </button>
+                    <h3>Explora cerca de ti</h3>
+                    <div className="discovery-list">
+                      <Link href="/explorar-cerca"><Compass size={17} /> Negocios cercanos</Link>
+                      <Link href="/puntos-seguros"><ShieldHalf size={17} /> Puntos seguros</Link>
+                      <Link href="/chat"><MessageCircle size={17} /> Mensajes</Link>
+                      <span><MapPin size={17} /> Ciudad Lopez Mateos</span>
+                    </div>
+                  </>
                 )}
               </section>
             </>

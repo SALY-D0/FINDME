@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { generateGeminiText, parseGeminiJsonObject } from "@/lib/integrations/gemini";
+import { generateOpenAIText, isOpenAIQuotaError } from "@/lib/integrations/openai";
 
 export const autoPublisherGeneratedSchema = z.object({
   titulo: z.string().min(3),
@@ -68,38 +69,14 @@ function buildPrompt(input: AutoPublisherInput) {
 }
 
 async function generateWithOpenAI(input: AutoPublisherInput): Promise<AutoPublisherResult | null> {
-  const apiKey = process.env.OPENAI_API_KEY;
-  if (!apiKey) return null;
-
-  const response = await fetch("https://api.openai.com/v1/responses", {
-    method: "POST",
-    headers: {
-      "Authorization": `Bearer ${apiKey}`,
-      "Content-Type": "application/json"
-    },
-    body: JSON.stringify({
-      model: process.env.OPENAI_AUTO_PUBLISHER_MODEL || "gpt-4.1-mini",
-      input: buildPrompt(input),
-      text: {
-        format: {
-          type: "json_object"
-        }
-      }
-    })
+  const result = await generateOpenAIText({
+    model: process.env.OPENAI_AUTO_PUBLISHER_MODEL,
+    input: `${buildPrompt(input)}\n\nDevuelve solo JSON valido, sin markdown.`
   });
+  if (!result) return null;
 
-  if (!response.ok) {
-    throw new Error(`OpenAI respondio ${response.status}: ${await response.text()}`);
-  }
-
-  const raw = await response.json();
-  const outputText = raw.output_text || raw.output?.flatMap((item: { content?: Array<{ text?: string }> }) => item.content || [])
-    .map((item: { text?: string }) => item.text)
-    .filter(Boolean)
-    .join("");
-
-  const parsed = autoPublisherGeneratedSchema.parse(JSON.parse(outputText));
-  return { provider: "openai", generated: parsed, raw };
+  const parsed = autoPublisherGeneratedSchema.parse(parseGeminiJsonObject(result.text));
+  return { provider: "openai", generated: parsed, raw: result.raw };
 }
 
 async function generateWithGemini(input: AutoPublisherInput): Promise<AutoPublisherResult | null> {
@@ -148,7 +125,12 @@ export async function generateAutoPublisherContent(input: AutoPublisherInput, im
   }
 
   if (provider === "openai") {
-    return (await generateWithOpenAI(input)) || fallbackContent(input);
+    try {
+      return (await generateWithOpenAI(input)) || (await generateWithGemini(input)) || fallbackContent(input);
+    } catch (error) {
+      if (!isOpenAIQuotaError(error)) throw error;
+      return (await generateWithGemini(input)) || fallbackContent(input);
+    }
   }
 
   return fallbackContent(input);

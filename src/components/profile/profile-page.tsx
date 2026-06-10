@@ -22,7 +22,7 @@ import {
   TrendingUp
 } from "lucide-react";
 import { createSupabaseBrowserClient } from "@/lib/supabase/browser";
-import { formatCurrency } from "@/lib/products";
+import { formatCurrency, getProductImage } from "@/lib/products";
 import { normalizeAccountRole, type AccountRole } from "@/lib/roles";
 import { defaultLocalBusinessProfile, localProfileStorageKey, normalizeLocalProfile, type LocalBusinessProfile } from "@/lib/local-profile";
 import { defaultUserAvatar, normalizeStoredUserProfile, userProfileStorageKey } from "@/lib/user-profile";
@@ -57,7 +57,6 @@ type SellerProductSummary = {
 };
 
 const buyerCoverImage = "https://images.unsplash.com/photo-1517245386807-bb43f82c33c4?auto=format&fit=crop&w=1400&q=80";
-const fallbackProductThumb = "https://images.unsplash.com/photo-1586864387789-628af9feed72?auto=format&fit=crop&w=500&q=80";
 
 export function ProfilePage() {
   const [profile, setProfile] = useState<ProfileView>(fallbackProfile);
@@ -139,7 +138,7 @@ export function ProfilePage() {
             title: product.titulo || "Producto sin titulo",
             price: Number(product.precio || 0),
             status: product.estado || "disponible",
-            image: product.imagen_url || fallbackProductThumb
+            image: getProductImage(product)
           })));
 
           const { data: local } = await supabase

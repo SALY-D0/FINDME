@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { generateGeminiText } from "@/lib/integrations/gemini";
+import { generateOpenAIText, isOpenAIQuotaError } from "@/lib/integrations/openai";
 
 const messageSchema = z.object({
   from: z.enum(["me", "them", "assistant"]).default("me"),
@@ -50,16 +51,17 @@ export async function POST(request: Request) {
   try {
     const body = requestSchema.parse(await request.json());
     const provider = process.env.AI_ASSISTANT_PROVIDER || (process.env.GEMINI_API_KEY ? "gemini" : "openai");
+    const prompt = [
+      "Eres FindBot Chat, asistente de FindMe!, marketplace hiperlocal en Ciudad Lopez Mateos y Cuautitlan Izcalli.",
+      "Ayudas a compradores y vendedores a redactar respuestas, resumir conversaciones, negociar con respeto y recomendar puntos seguros.",
+      "Responde en espanol, breve, practico y sin inventar datos fuera del contexto.",
+      `Modo: ${body.mode}`,
+      `Consulta del usuario: ${body.query || "Sin consulta directa"}`,
+      `Contexto: ${JSON.stringify(body.conversation)}`
+    ].join("\n");
 
     if (provider === "gemini") {
-      const reply = await generateGeminiText([
-        "Eres FindBot Chat, asistente de FindMe!, marketplace hiperlocal en Ciudad Lopez Mateos y Cuautitlan Izcalli.",
-        "Ayudas a compradores y vendedores a redactar respuestas, resumir conversaciones, negociar con respeto y recomendar puntos seguros.",
-        "Responde en espanol, breve, practico y sin inventar datos fuera del contexto.",
-        `Modo: ${body.mode}`,
-        `Consulta del usuario: ${body.query || "Sin consulta directa"}`,
-        `Contexto: ${JSON.stringify(body.conversation)}`
-      ].join("\n"), process.env.GEMINI_CHAT_ASSISTANT_MODEL || process.env.GEMINI_MODEL);
+      const reply = await generateGeminiText(prompt, process.env.GEMINI_CHAT_ASSISTANT_MODEL || process.env.GEMINI_MODEL);
 
       return NextResponse.json({
         provider: reply ? "gemini" : "fallback",
@@ -67,41 +69,32 @@ export async function POST(request: Request) {
       });
     }
 
-    if (!process.env.OPENAI_API_KEY) {
+    try {
+      const result = await generateOpenAIText({
+        model: process.env.OPENAI_CHAT_ASSISTANT_MODEL,
+        input: prompt
+      });
+      if (!result) {
+        const reply = await generateGeminiText(prompt, process.env.GEMINI_CHAT_ASSISTANT_MODEL || process.env.GEMINI_MODEL);
+        return NextResponse.json({
+          provider: reply ? "gemini" : "fallback",
+          reply: reply || fallbackAssistant(body),
+          fallbackFrom: "openai_missing_key"
+        });
+      }
       return NextResponse.json({
-        provider: "fallback",
-        reply: fallbackAssistant(body)
+        provider: "openai",
+        reply: result?.text || fallbackAssistant(body)
+      });
+    } catch (error) {
+      if (!isOpenAIQuotaError(error)) throw error;
+      const reply = await generateGeminiText(prompt, process.env.GEMINI_CHAT_ASSISTANT_MODEL || process.env.GEMINI_MODEL);
+      return NextResponse.json({
+        provider: reply ? "gemini" : "fallback",
+        reply: reply || fallbackAssistant(body),
+        fallbackFrom: "openai_insufficient_quota"
       });
     }
-
-    const response = await fetch("https://api.openai.com/v1/responses", {
-      method: "POST",
-      headers: {
-        "Authorization": `Bearer ${process.env.OPENAI_API_KEY}`,
-        "Content-Type": "application/json"
-      },
-      body: JSON.stringify({
-        model: process.env.OPENAI_CHAT_ASSISTANT_MODEL || "gpt-4.1-mini",
-        input: [
-          "Eres FindBot Chat, asistente de FindMe!, marketplace hiperlocal en Ciudad Lopez Mateos y Cuautitlan Izcalli.",
-          "Ayudas a compradores y vendedores a redactar respuestas, resumir conversaciones, negociar con respeto y recomendar puntos seguros.",
-          "Responde en espanol, breve, practico y sin inventar datos fuera del contexto.",
-          `Modo: ${body.mode}`,
-          `Consulta del usuario: ${body.query || "Sin consulta directa"}`,
-          `Contexto: ${JSON.stringify(body.conversation)}`
-        ].join("\n")
-      })
-    });
-
-    if (!response.ok) {
-      throw new Error(await response.text());
-    }
-
-    const payload = await response.json();
-    return NextResponse.json({
-      provider: "openai",
-      reply: payload.output_text || fallbackAssistant(body)
-    });
   } catch (error) {
     const message = error instanceof Error ? error.message : "No se pudo consultar FindBot Chat.";
     return NextResponse.json({ error: message }, { status: 500 });

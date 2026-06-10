@@ -1,17 +1,23 @@
 "use client";
 
 import { FormEvent, useEffect, useState } from "react";
-import { Bot, Send, Sparkles, X } from "lucide-react";
+import Link from "next/link";
+import { usePathname, useRouter } from "next/navigation";
+import { Bot, MapPin, Send, Sparkles, X } from "lucide-react";
 import { createSupabaseBrowserClient } from "@/lib/supabase/browser";
 import { fallbackProducts, fetchCatalogProducts } from "@/lib/catalog-data";
 import type { ProductSummary } from "@/components/catalog/types";
+import { getProductSearchMatches, type ProductSearchCandidate } from "@/lib/product-matching";
 
 type FindBotMessage = {
   from: "user" | "bot";
   text: string;
+  products?: ProductSummary[];
 };
 
 export function FindBotWidget() {
+  const pathname = usePathname();
+  const router = useRouter();
   const [products, setProducts] = useState<ProductSummary[]>(fallbackProducts);
   const [isOpen, setIsOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -36,6 +42,36 @@ export function FindBotWidget() {
     loadProducts();
   }, []);
 
+  function serializeProduct(product: ProductSummary): ProductSearchCandidate {
+    return {
+      id: product.id,
+      title: product.title,
+      description: product.description,
+      category: product.category,
+      condition: product.condition,
+      image: product.image,
+      seller: product.seller,
+      distance: product.distance,
+      municipality: product.municipality,
+      price: product.price,
+      latitude: product.latitude,
+      longitude: product.longitude,
+      isBusiness: product.isBusiness,
+      localHref: product.localHref
+    };
+  }
+
+  function focusProductsOnMap(productIds: string[], searchQuery?: string) {
+    const detail = { productIds, productId: productIds[0], query: searchQuery };
+    window.localStorage.setItem("findmePendingMapFocus", JSON.stringify(detail));
+    window.dispatchEvent(new CustomEvent("findme:open-nearby-map", { detail }));
+    window.dispatchEvent(new CustomEvent("findme:map-focus", { detail }));
+
+    if (pathname !== "/" && !pathname.startsWith("/explorar-cerca") && !pathname.startsWith("/busqueda-avanzada")) {
+      router.push("/explorar-cerca");
+    }
+  }
+
   async function askFindBot(event?: FormEvent<HTMLFormElement>, suggestion?: string) {
     event?.preventDefault();
     const cleanQuery = (suggestion || query).trim();
@@ -44,8 +80,8 @@ export function FindBotWidget() {
     setIsOpen(true);
     setLoading(true);
     setQuery("");
-    window.dispatchEvent(new CustomEvent("findme:catalog-search", { detail: { query: cleanQuery } }));
     setMessages((current) => [...current, { from: "user", text: cleanQuery }]);
+    const localMatches = getProductSearchMatches(cleanQuery, products, 4);
 
     try {
       const response = await fetch("/api/ai/map-assistant", {
@@ -53,24 +89,27 @@ export function FindBotWidget() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           query: cleanQuery,
-          products: products.map((product) => ({
-            title: product.title,
-            category: product.category,
-            seller: product.seller,
-            distance: product.distance,
-            municipality: product.municipality,
-            price: product.price
-          }))
+          products: products.map(serializeProduct)
         })
       });
 
       const payload = await response.json();
       if (!response.ok) throw new Error(payload.error || "FindBot no respondio.");
-      setMessages((current) => [...current, { from: "bot", text: payload.reply }]);
+      const matchedIds = ((payload.matches || []) as ProductSearchCandidate[]).map((product) => product.id);
+      const matchedProducts = matchedIds.length
+        ? products.filter((product) => matchedIds.includes(product.id))
+        : localMatches;
+
+      if (matchedProducts.length) {
+        focusProductsOnMap(matchedProducts.map((product) => product.id), cleanQuery);
+      }
+
+      setMessages((current) => [...current, { from: "bot", text: payload.reply, products: matchedProducts }]);
     } catch (error) {
       setMessages((current) => [...current, {
         from: "bot",
-        text: error instanceof Error ? error.message : "No pude consultar FindBot, pero aplique tu busqueda al catalogo."
+        text: error instanceof Error ? error.message : "No pude consultar FindBot, pero aplique tu busqueda al catalogo.",
+        products: localMatches
       }]);
     } finally {
       setLoading(false);
@@ -94,7 +133,30 @@ export function FindBotWidget() {
 
           <div className="floating-findbot-feed">
             {messages.map((message, index) => (
-              <p className={`bot-message ${message.from}`} key={`${message.from}-${index}`}>{message.text}</p>
+              <div className={`bot-message-wrap ${message.from}`} key={`${message.from}-${index}`}>
+                <p className={`bot-message ${message.from}`}>{message.text}</p>
+                {message.products?.length ? (
+                  <div className="findbot-product-results">
+                    {message.products.map((product) => (
+                      <article className="findbot-product-card" key={product.id}>
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img src={product.image} alt={product.title} />
+                        <div>
+                          <strong>{product.title}</strong>
+                          <span>{product.seller}</span>
+                          <b>${product.price.toLocaleString("es-MX")} · {product.distance} km</b>
+                          <div className="findbot-product-actions">
+                            <Link href={`/productos/${product.id}`}>Ver producto</Link>
+                            <button type="button" onClick={() => focusProductsOnMap([product.id], product.title)}>
+                              <MapPin size={14} /> Mapa
+                            </button>
+                          </div>
+                        </div>
+                      </article>
+                    ))}
+                  </div>
+                ) : null}
+              </div>
             ))}
             {loading ? <p className="bot-message bot">Pensando con IA...</p> : null}
           </div>

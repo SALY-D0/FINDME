@@ -742,8 +742,27 @@ body.account-buyer .sell-btn {
   margin-bottom: 22px;
 }
 
+.product-map-card.expanded {
+  position: fixed;
+  inset: calc(var(--header-h) + 18px) 18px 18px calc(var(--sidebar-w) + 18px);
+  z-index: 90;
+  display: grid;
+  margin: 0;
+  border-radius: 24px;
+}
+
+@media (max-width: 860px) {
+  .product-map-card.expanded {
+    inset: calc(var(--header-h) + 12px) 12px 12px;
+  }
+}
+
+.layout.sidebar-collapsed ~ .product-map-card.expanded {
+  left: calc(var(--sidebar-collapsed-w) + 18px);
+}
+
 .product-map-card header {
-  display: flex;
+  display: none;
   align-items: center;
   justify-content: space-between;
   gap: 16px;
@@ -781,7 +800,11 @@ body.account-buyer .sell-btn {
 }
 
 .product-map-card.compact .real-map {
-  min-height: 300px;
+  min-height: 430px;
+}
+
+.product-map-card.expanded .real-map {
+  min-height: 100%;
 }
 
 .map-tile-layer {
@@ -947,6 +970,37 @@ body.account-buyer .sell-btn {
   border-radius: 22px;
 }
 
+.buyer-discovery.map-only {
+  position: relative;
+  overflow: hidden;
+  padding: 0;
+}
+
+.buyer-discovery.map-only .product-map-card {
+  border: 0;
+  border-radius: 24px;
+  box-shadow: none;
+}
+
+.map-hide-btn {
+  position: absolute;
+  right: 12px;
+  top: 12px;
+  z-index: 12;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid rgba(226, 232, 240, 0.92);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.95);
+  color: #111827;
+  cursor: pointer;
+  font-size: 0.78rem;
+  font-weight: 900;
+  padding: 8px 11px;
+  box-shadow: 0 12px 28px rgba(15, 23, 42, 0.16);
+}
+
 .buyer-discovery .product-map-card header {
   padding: 14px;
 }
@@ -956,7 +1010,7 @@ body.account-buyer .sell-btn {
 }
 
 .buyer-discovery .product-map-card.compact .real-map {
-  min-height: 330px;
+  min-height: min(560px, calc(100vh - var(--header-h) - 72px));
 }
 
 .map-toggle-btn {
@@ -5357,6 +5411,99 @@ body.account-buyer .sell-btn {
   border-radius: 18px;
   background: linear-gradient(135deg, #2563eb, #6d4cff);
   color: white;
+}
+
+.bot-message-wrap {
+  display: grid;
+  gap: 8px;
+}
+
+.bot-message-wrap.user {
+  justify-items: end;
+}
+
+.findbot-product-results,
+.radar-product-results {
+  display: grid;
+  gap: 8px;
+}
+
+.findbot-product-card,
+.radar-product-card {
+  display: grid;
+  grid-template-columns: 58px minmax(0, 1fr);
+  gap: 10px;
+  padding: 8px;
+  border: 1px solid #e2e8f0;
+  border-radius: 16px;
+  background: #ffffff;
+  box-shadow: 0 10px 24px rgba(15, 23, 42, 0.08);
+}
+
+.findbot-product-card img,
+.radar-product-card img {
+  width: 58px;
+  height: 58px;
+  border-radius: 12px;
+  object-fit: cover;
+  background: #f1f5f9;
+}
+
+.findbot-product-card div,
+.radar-product-card div {
+  min-width: 0;
+}
+
+.findbot-product-card strong,
+.radar-product-card strong {
+  display: block;
+  overflow: hidden;
+  color: #111827;
+  font-size: 0.85rem;
+  line-height: 1.2;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.findbot-product-card span,
+.radar-product-card span,
+.findbot-product-card b,
+.radar-product-card b {
+  display: block;
+  overflow: hidden;
+  color: #64748b;
+  font-size: 0.76rem;
+  font-weight: 700;
+  line-height: 1.35;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.findbot-product-actions,
+.radar-product-card div div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 7px;
+}
+
+.findbot-product-actions a,
+.findbot-product-actions button,
+.radar-product-card a,
+.radar-product-card button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: 1px solid #d7ddff;
+  border-radius: 999px;
+  background: #f7f7ff;
+  color: #4338ca;
+  cursor: pointer;
+  font-family: inherit;
+  font-size: 0.73rem;
+  font-weight: 900;
+  padding: 6px 9px;
+  text-decoration: none;
 }
 
 .map-marker.product {

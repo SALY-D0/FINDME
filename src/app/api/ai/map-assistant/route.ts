@@ -2,48 +2,52 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { fallbackProducts } from "@/lib/catalog-data";
 import { generateGeminiText } from "@/lib/integrations/gemini";
+import { generateOpenAIText, isOpenAIQuotaError } from "@/lib/integrations/openai";
+import { getProductSearchMatches } from "@/lib/product-matching";
 
 type MapAssistantProduct = {
+  id: string;
   title: string;
+  description?: string;
   category: string;
+  condition?: string;
+  image?: string;
   seller: string;
   distance: string;
   municipality: string;
   price: number;
+  latitude?: number;
+  longitude?: number;
+  isBusiness?: boolean;
+  localHref?: string;
 };
 
 const requestSchema = z.object({
   query: z.string().min(1),
   products: z.array(z.object({
+    id: z.string(),
     title: z.string(),
+    description: z.string().optional(),
     category: z.string(),
+    condition: z.string().optional(),
+    image: z.string().optional(),
     seller: z.string(),
     distance: z.string(),
     municipality: z.string(),
-    price: z.number()
+    price: z.number(),
+    latitude: z.number().optional(),
+    longitude: z.number().optional(),
+    isBusiness: z.boolean().optional(),
+    localHref: z.string().optional()
   })).default([])
 });
 
-function fallbackReply(query: string, products: MapAssistantProduct[]) {
-  const normalized = query.toLowerCase();
-  const terms = normalized
-    .replace(/[^\w\s]/g, " ")
-    .split(/\s+/)
-    .filter((term) => term.length > 2 && !["busco", "quiero", "necesito", "cerca", "barata", "barato", "nuevo", "nueva"].includes(term));
-  const matches = products.filter((product) =>
-    terms.length
-      ? terms.every((term) => `${product.title} ${product.category} ${product.seller} ${product.municipality}`.toLowerCase().includes(term))
-      : `${product.title} ${product.category} ${product.seller} ${product.municipality}`.toLowerCase().includes(normalized)
-  );
-  const selected = [...(matches.length ? matches : products)]
-    .sort((a, b) => /barat|econom|precio|menos/i.test(query) ? a.price - b.price : Number(a.distance) - Number(b.distance))
-    .slice(0, 3);
-
+function fallbackReply(query: string, matches: MapAssistantProduct[]) {
   return [
-    selected.length
-      ? `Te recomiendo revisar ${selected[0].title} de ${selected[0].seller}, esta a ${selected[0].distance} km y cuesta $${selected[0].price.toLocaleString("es-MX")}.`
+    matches.length
+      ? `Te encontre ${matches.length} opcion(es). La primera es ${matches[0].title} de ${matches[0].seller}, esta a ${matches[0].distance} km y cuesta $${matches[0].price.toLocaleString("es-MX")}.`
       : "No encontre coincidencias exactas, pero puedes probar con categoria, precio o zona.",
-    "Tambien puedes filtrar el mapa por categoria y abrir el detalle del producto para contactar al vendedor."
+    "Te muestro las opciones para abrir el producto o centrarlo en el mapa."
   ].join(" ");
 }
 
@@ -51,53 +55,50 @@ export async function POST(request: Request) {
   try {
     const body = requestSchema.parse(await request.json());
     const products = body.products.length ? body.products : fallbackProducts;
+    const matches = getProductSearchMatches(body.query, products, 4);
     const provider = process.env.AI_ASSISTANT_PROVIDER || (process.env.GEMINI_API_KEY ? "gemini" : "openai");
+    const prompt = [
+      "Eres FindBot, asistente de mapa de FindMe!. Ayudas a compradores a encontrar productos cercanos.",
+      "Responde breve y directo. No digas que el usuario busque en el mapa: la interfaz ya mostrara cards y centrara los puntos encontrados.",
+      `Consulta: ${body.query}`,
+      `Productos encontrados: ${JSON.stringify(matches.slice(0, 4))}`
+    ].join("\n");
 
     if (provider === "gemini") {
-      const reply = await generateGeminiText([
-        "Eres FindBot, asistente de catalogo de FindMe!. Ayudas a compradores a encontrar productos cercanos.",
-        "Responde breve, directo y recomienda como usar busqueda, filtros o detalle de producto.",
-        `Consulta: ${body.query}`,
-        `Productos disponibles: ${JSON.stringify(products.slice(0, 12))}`
-      ].join("\n"), process.env.GEMINI_MAP_ASSISTANT_MODEL || process.env.GEMINI_MODEL);
+      const reply = await generateGeminiText(prompt, process.env.GEMINI_MAP_ASSISTANT_MODEL || process.env.GEMINI_MODEL);
 
       return NextResponse.json({
         provider: reply ? "gemini" : "fallback",
-        reply: reply || fallbackReply(body.query, products)
+        reply: reply || fallbackReply(body.query, matches),
+        matches
       });
     }
 
-    if (!process.env.OPENAI_API_KEY) {
+    try {
+      const result = await generateOpenAIText({
+        model: process.env.OPENAI_MAP_ASSISTANT_MODEL,
+        input: prompt
+      });
+      if (!result) {
+        const reply = await generateGeminiText(prompt, process.env.GEMINI_MAP_ASSISTANT_MODEL || process.env.GEMINI_MODEL);
+        return NextResponse.json({
+          provider: reply ? "gemini" : "fallback",
+          reply: reply || fallbackReply(body.query, matches),
+          matches,
+          fallbackFrom: "openai_missing_key"
+        });
+      }
+      return NextResponse.json({ provider: "openai", reply: result?.text || fallbackReply(body.query, matches), matches });
+    } catch (error) {
+      if (!isOpenAIQuotaError(error)) throw error;
+      const reply = await generateGeminiText(prompt, process.env.GEMINI_MAP_ASSISTANT_MODEL || process.env.GEMINI_MODEL);
       return NextResponse.json({
-        provider: "fallback",
-        reply: fallbackReply(body.query, products)
+        provider: reply ? "gemini" : "fallback",
+        reply: reply || fallbackReply(body.query, matches),
+        matches,
+        fallbackFrom: "openai_insufficient_quota"
       });
     }
-
-    const response = await fetch("https://api.openai.com/v1/responses", {
-      method: "POST",
-      headers: {
-        "Authorization": `Bearer ${process.env.OPENAI_API_KEY}`,
-        "Content-Type": "application/json"
-      },
-      body: JSON.stringify({
-        model: process.env.OPENAI_MAP_ASSISTANT_MODEL || "gpt-4.1-mini",
-        input: [
-          "Eres FindBot, asistente de mapa de FindMe!. Ayudas a compradores a encontrar productos cercanos.",
-          "Responde breve, directo y recomienda como usar el mapa/filtros.",
-          `Consulta: ${body.query}`,
-          `Productos disponibles: ${JSON.stringify(products.slice(0, 12))}`
-        ].join("\n")
-      })
-    });
-
-    if (!response.ok) {
-      throw new Error(await response.text());
-    }
-
-    const payload = await response.json();
-    const reply = payload.output_text || fallbackReply(body.query, products);
-    return NextResponse.json({ provider: "openai", reply });
   } catch (error) {
     const message = error instanceof Error ? error.message : "No se pudo consultar FindBot.";
     return NextResponse.json({ error: message }, { status: 500 });

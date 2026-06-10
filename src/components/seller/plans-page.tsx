@@ -64,6 +64,52 @@ export function PlansPage() {
     }
   }
 
+  async function saveDemoSubscription(userId: string, code: SellerPlanCode) {
+    const planId = await findPlanId(code);
+    const payload = {
+      user_id: userId,
+      plan_id: planId,
+      codigo_plan: code,
+      estado: "demo",
+      inicio: new Date().toISOString()
+    };
+
+    const { error: upsertError } = await createSupabaseBrowserClient()
+      .from("suscripciones_usuario")
+      .upsert(payload, { onConflict: "user_id" });
+
+    if (!upsertError) return;
+
+    const supabase = createSupabaseBrowserClient();
+    const { data: existing } = await supabase
+      .from("suscripciones_usuario")
+      .select("id")
+      .eq("user_id", userId)
+      .limit(1)
+      .maybeSingle();
+
+    if (existing?.id) {
+      const { error: updateError } = await supabase
+        .from("suscripciones_usuario")
+        .update({
+          plan_id: planId,
+          codigo_plan: code,
+          estado: "demo",
+          inicio: new Date().toISOString()
+        })
+        .eq("id", existing.id);
+
+      if (updateError) throw updateError;
+      return;
+    }
+
+    const { error: insertError } = await supabase
+      .from("suscripciones_usuario")
+      .insert(payload);
+
+    if (insertError) throw insertError;
+  }
+
   async function activatePlan(code: SellerPlanCode) {
     persistSellerPlan(code);
 
@@ -74,14 +120,7 @@ export function PlansPage() {
       } = await supabase.auth.getUser();
 
       if (user) {
-        const planId = await findPlanId(code);
-        await supabase.from("suscripciones_usuario").upsert({
-          user_id: user.id,
-          plan_id: planId,
-          codigo_plan: code,
-          estado: "demo",
-          inicio: new Date().toISOString()
-        }, { onConflict: "user_id" });
+        await saveDemoSubscription(user.id, code);
       }
     } catch (error) {
       console.warn("Plan activado solo localmente:", error);
@@ -130,20 +169,14 @@ export function PlansPage() {
           estado: "pendiente"
         });
 
-        const planId = await findPlanId(targetPlan);
-        await supabase.from("suscripciones_usuario").upsert({
-          user_id: user.id,
-          plan_id: planId,
-          codigo_plan: targetPlan,
-          estado: "demo",
-          inicio: new Date().toISOString()
-        }, { onConflict: "user_id" });
+        await saveDemoSubscription(user.id, targetPlan);
       }
     } catch (error) {
       console.warn("Solicitud de mejora guardada solo localmente:", error);
     }
 
     await refresh();
+    persistSellerPlan(targetPlan);
     setModalOpen(false);
     showToast(`Solicitud para ${targetPlan === "premium_zona" ? "Premium Zona" : "Local Pro"} enviada y activada en demo.`);
   }

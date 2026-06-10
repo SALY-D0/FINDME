@@ -113,6 +113,10 @@ export function meetsSellerPlan(requiredPlan: SellerPlanCode, currentPlan: Selle
   return sellerPlanOrder.indexOf(currentPlan) >= sellerPlanOrder.indexOf(requiredPlan);
 }
 
+export function highestSellerPlan(first: SellerPlanCode, second: SellerPlanCode) {
+  return sellerPlanOrder.indexOf(first) >= sellerPlanOrder.indexOf(second) ? first : second;
+}
+
 export function formatPlanPrice(value: number) {
   return value === 0 ? "$0" : `$${value.toLocaleString("es-MX")}`;
 }

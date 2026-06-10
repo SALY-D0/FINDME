@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { ProductSummary } from "@/components/catalog/types";
+import { getProductImage } from "@/lib/products";
 import type { Database } from "@/lib/supabase/types";
 
 type RawProduct = {
@@ -19,7 +20,6 @@ type RawProduct = {
   negocios_locales?: { id?: string | null; slug?: string | null; nombre: string | null; calificacion: number | null } | null;
 };
 
-const fallbackImage = "https://images.unsplash.com/photo-1516321318423-f06f85e504b3?w=900";
 const center = { latitude: 19.5585, longitude: -99.2616 };
 
 export const fallbackProducts: ProductSummary[] = [
@@ -128,7 +128,7 @@ export function mapCatalogProduct(product: RawProduct, index = 0): ProductSummar
     price: Number(product.precio || 0),
     category: product.categoria || "Otros",
     condition: product.condicion || "Usado",
-    image: product.imagen_url || fallbackImage,
+    image: getProductImage(product),
     seller,
     rating: Number(business?.calificacion || product.usuarios?.calificacion || 5),
     distance: distanceKm(latitude, longitude),

@@ -5,6 +5,7 @@ import { ChangeEvent, FormEvent, useEffect, useMemo, useState } from "react";
 import { ArrowLeft, ImagePlus, LoaderCircle, MapPin, PackagePlus, ShieldCheck, Sparkles } from "lucide-react";
 import { createSupabaseBrowserClient } from "@/lib/supabase/browser";
 import { ensureUserProfile } from "@/lib/auth";
+import { fallbackProductImage } from "@/lib/products";
 
 type ProductFormState = {
   title: string;
@@ -147,7 +148,7 @@ export function SellerProductPublisher() {
         precio: Number(form.price),
         categoria: form.category,
         condicion: form.condition,
-        imagen_url: imageUrl,
+        imagen_url: imageUrl || fallbackProductImage,
         estado: "disponible",
         municipio: selectedSafePoint.municipality,
         latitud: selectedSafePoint.latitude,

@@ -81,7 +81,7 @@ export function AutoPublisher() {
   const [generated, setGenerated] = useState<GeneratedContent>(initialGenerated);
   const [isGenerating, setIsGenerating] = useState(false);
   const [isPublishing, setIsPublishing] = useState(false);
-  const [provider, setProvider] = useState<"openai" | "n8n" | "fallback">("fallback");
+  const [provider, setProvider] = useState<"openai" | "gemini" | "n8n" | "fallback">("fallback");
   const [scheduleAt, setScheduleAt] = useState("");
   const [publishStore, setPublishStore] = useState(true);
   const [publishFindMe, setPublishFindMe] = useState(true);
@@ -240,20 +240,23 @@ export function AutoPublisher() {
     setStepStatus("publishing");
 
     try {
+      const formData = new FormData();
+      formData.set("generated", JSON.stringify(generated));
+      formData.set("input", JSON.stringify({
+        municipio: municipality || selectedBusiness.municipality,
+        latitud: 19.5585,
+        longitud: -99.2616,
+        publicar_en_tienda: publishStore,
+        publicar_en_findme: publishFindMe,
+        promocionar_pro: promotePro
+      }));
+      if (files[0]) {
+        formData.set("imagen", files[0].file);
+      }
+
       const response = await fetch("/api/ai/publish", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          generated,
-          input: {
-            municipio: municipality || selectedBusiness.municipality,
-            latitud: 19.5585,
-            longitud: -99.2616,
-            publicar_en_tienda: publishStore,
-            publicar_en_findme: publishFindMe,
-            promocionar_pro: promotePro
-          }
-        })
+        body: formData
       });
 
       const payload = await response.json().catch(() => null);

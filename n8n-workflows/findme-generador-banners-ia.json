@@ -1,0 +1,510 @@
+{
+  "name": "FindMe - Generador de Banners IA",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "findme/banner-ai",
+        "responseMode": "responseNode"
+      },
+      "id": "webhook",
+      "name": "Webhook - Banner IA",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [-1100, 0]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "string": [
+            {
+              "value1": "={{$headers['x-findme-secret']}}",
+              "operation": "equals",
+              "value2": "={{$env.FINDME_WEBHOOK_SECRET}}"
+            }
+          ]
+        }
+      },
+      "id": "validate-secret",
+      "name": "Validar x-findme-secret",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [-880, 0]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { success: false, error: 'Unauthorized' } }}",
+        "options": {
+          "responseCode": 401
+        }
+      },
+      "id": "unauthorized",
+      "name": "Responder Unauthorized",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [-640, 180]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "name": "promptUsed",
+              "type": "string",
+              "value": "=Genera un banner profesional para marketplace local llamado FindMe!. Debe verse como una portada real para un negocio. Nombre del negocio: {{$json.business}}. Titulo principal: {{$json.title}}. Subtitulo: {{$json.subtitle}}. Intencion comercial: {{$json.prompt}}. Color principal: {{$json.color}}. Formato: {{$json.format}}. Estilo visual: moderno, limpio y profesional, inspirado en Mercado Libre, Shopify, Google Business Profile y Facebook Marketplace Business. Fondo claro o visual comercial premium. No futurista. No usar texto pequeno ilegible. Debe funcionar como portada de negocio dentro de FindMe y verse listo para produccion."
+            },
+            {
+              "name": "openAiSize",
+              "type": "string",
+              "value": "={{$json.format === 'story' ? '1024x1792' : $json.format === 'square' ? '1024x1024' : '1792x1024'}}"
+            },
+            {
+              "name": "geminiAspectRatio",
+              "type": "string",
+              "value": "={{$json.format === 'story' ? '9:16' : $json.format === 'square' ? '1:1' : '16:9'}}"
+            }
+          ]
+        }
+      },
+      "id": "build-prompt",
+      "name": "Construir prompt final",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [-640, -80]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.openai.com/v1/images/generations",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{$env.OPENAI_API_KEY}}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { model: $env.OPENAI_IMAGE_MODEL || 'gpt-image-1', prompt: $json.promptUsed, size: $json.openAiSize } }}"
+      },
+      "id": "generate-openai",
+      "name": "Generar imagen OpenAI",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [-380, -80],
+      "continueOnFail": true,
+      "notes": "Si OpenAI falla por insufficient_quota, continueOnFail permite continuar al fallback Gemini."
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "string": [
+            {
+              "value1": "={{$json.data?.[0]?.url || $json.data?.[0]?.b64_json || ''}}",
+              "operation": "isNotEmpty"
+            }
+          ]
+        }
+      },
+      "id": "openai-has-image",
+      "name": "OpenAI genero imagen?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [-140, -80]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "name": "imageFile",
+              "type": "string",
+              "value": "={{$json.data?.[0]?.url || ('data:image/png;base64,' + $json.data?.[0]?.b64_json)}}"
+            },
+            {
+              "name": "provider",
+              "type": "string",
+              "value": "OpenAI Image"
+            },
+            {
+              "name": "promptUsed",
+              "type": "string",
+              "value": "={{$node['Construir prompt final'].json.promptUsed}}"
+            }
+          ]
+        }
+      },
+      "id": "prepare-openai-file",
+      "name": "Preparar imagen OpenAI para almacenamiento",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [120, -180]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://generativelanguage.googleapis.com/v1/models/{{$env.GEMINI_IMAGE_MODEL || 'gemini-3.1-flash-image'}}:generateContent",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-goog-api-key",
+              "value": "={{$env.GEMINI_API_KEY}}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { contents: [{ parts: [{ text: $node['Construir prompt final'].json.promptUsed + ' Aspect ratio: ' + $node['Construir prompt final'].json.geminiAspectRatio }] }] } }}"
+      },
+      "id": "generate-gemini",
+      "name": "Generar imagen Gemini fallback",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [120, 40],
+      "continueOnFail": true,
+      "notes": "Fallback para cuando OpenAI no tiene creditos o no devuelve imagen. Requiere GEMINI_API_KEY."
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "name": "imageFile",
+              "type": "string",
+              "value": "={{'data:image/png;base64,' + ($json.candidates?.[0]?.content?.parts || []).find(part => part.inlineData || part.inline_data)?.inlineData?.data}}"
+            },
+            {
+              "name": "provider",
+              "type": "string",
+              "value": "Gemini Image"
+            },
+            {
+              "name": "promptUsed",
+              "type": "string",
+              "value": "={{$node['Construir prompt final'].json.promptUsed}}"
+            }
+          ]
+        }
+      },
+      "id": "prepare-gemini-file",
+      "name": "Preparar imagen Gemini para almacenamiento",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [380, 40]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "string": [
+            {
+              "value1": "={{$json.imageFile || ''}}",
+              "operation": "isNotEmpty"
+            }
+          ]
+        }
+      },
+      "id": "has-image-file",
+      "name": "Hay imagen para guardar?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [640, -80]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { success: false, error: 'No se pudo generar el banner', stage: 'image_generation', details: JSON.stringify({ openai: $node['Generar imagen OpenAI'].json, gemini: $node['Generar imagen Gemini fallback']?.json }) } }}",
+        "options": {
+          "responseCode": 500
+        }
+      },
+      "id": "respond-generation-error",
+      "name": "Responder error generacion",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [900, 120]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://api.cloudinary.com/v1_1/{{$env.CLOUDINARY_CLOUD_NAME}}/image/upload",
+        "sendBody": true,
+        "contentType": "multipart-form-data",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "file",
+              "value": "={{$json.imageFile}}"
+            },
+            {
+              "name": "upload_preset",
+              "value": "={{$env.CLOUDINARY_UPLOAD_PRESET}}"
+            },
+            {
+              "name": "folder",
+              "value": "=findme/banners-ia/{{$node['Webhook - Banner IA'].json.body.userId || 'anon'}}"
+            }
+          ]
+        }
+      },
+      "id": "upload-public-storage",
+      "name": "Guardar en almacenamiento publico",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [900, -120],
+      "continueOnFail": true,
+      "notes": "Este nodo usa Cloudinary. Variables requeridas: CLOUDINARY_CLOUD_NAME y CLOUDINARY_UPLOAD_PRESET. Puedes reemplazarlo por Supabase Storage o S3."
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "string": [
+            {
+              "value1": "={{$json.secure_url || $json.url || ''}}",
+              "operation": "isNotEmpty"
+            }
+          ]
+        }
+      },
+      "id": "cloudinary-has-url",
+      "name": "Almacenamiento devolvio URL?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [1160, -120]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { success: false, error: 'No se pudo guardar el banner en almacenamiento publico', stage: 'public_storage', details: JSON.stringify($json) } }}",
+        "options": {
+          "responseCode": 500
+        }
+      },
+      "id": "respond-storage-error",
+      "name": "Responder error almacenamiento",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [1420, 40]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "name": "bannerUrl",
+              "type": "string",
+              "value": "={{$json.secure_url || $json.url || ''}}"
+            },
+            {
+              "name": "provider",
+              "type": "string",
+              "value": "={{$node['Preparar imagen OpenAI para almacenamiento']?.json?.provider || $node['Preparar imagen Gemini para almacenamiento']?.json?.provider || 'Cloudinary'}}"
+            },
+            {
+              "name": "promptUsed",
+              "type": "string",
+              "value": "={{$node['Construir prompt final'].json.promptUsed}}"
+            },
+            {
+              "name": "generatedAt",
+              "type": "string",
+              "value": "={{new Date().toISOString()}}"
+            }
+          ]
+        }
+      },
+      "id": "normalize-response",
+      "name": "Normalizar respuesta",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [1420, -160]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { success: true, bannerUrl: $json.bannerUrl, promptUsed: $json.promptUsed, provider: $json.provider, generatedAt: $json.generatedAt } }}"
+      },
+      "id": "respond-success",
+      "name": "Responder URL generada",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [1680, -160]
+    }
+  ],
+  "connections": {
+    "Webhook - Banner IA": {
+      "main": [
+        [
+          {
+            "node": "Validar x-findme-secret",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validar x-findme-secret": {
+      "main": [
+        [
+          {
+            "node": "Construir prompt final",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Responder Unauthorized",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Construir prompt final": {
+      "main": [
+        [
+          {
+            "node": "Generar imagen OpenAI",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Generar imagen OpenAI": {
+      "main": [
+        [
+          {
+            "node": "OpenAI genero imagen?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenAI genero imagen?": {
+      "main": [
+        [
+          {
+            "node": "Preparar imagen OpenAI para almacenamiento",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Generar imagen Gemini fallback",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Preparar imagen OpenAI para almacenamiento": {
+      "main": [
+        [
+          {
+            "node": "Hay imagen para guardar?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Generar imagen Gemini fallback": {
+      "main": [
+        [
+          {
+            "node": "Preparar imagen Gemini para almacenamiento",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Preparar imagen Gemini para almacenamiento": {
+      "main": [
+        [
+          {
+            "node": "Hay imagen para guardar?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Hay imagen para guardar?": {
+      "main": [
+        [
+          {
+            "node": "Guardar en almacenamiento publico",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Responder error generacion",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Guardar en almacenamiento publico": {
+      "main": [
+        [
+          {
+            "node": "Almacenamiento devolvio URL?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Almacenamiento devolvio URL?": {
+      "main": [
+        [
+          {
+            "node": "Normalizar respuesta",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Responder error almacenamiento",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalizar respuesta": {
+      "main": [
+        [
+          {
+            "node": "Responder URL generada",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
+}

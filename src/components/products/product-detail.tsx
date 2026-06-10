@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { ArrowLeft, Heart, MapPin, MessageCircle, ShieldHalf, Star, Store, UserRound } from "lucide-react";
 import { createSupabaseBrowserClient } from "@/lib/supabase/browser";
-import { fallbackProductImage, formatCurrency, getProductSeller, type ProductWithSeller } from "@/lib/products";
+import { formatCurrency, getProductImage, getProductSeller, type ProductWithSeller } from "@/lib/products";
 
 type ProductDetailProps = {
   productId: string;
@@ -43,7 +43,7 @@ export function ProductDetail({ productId }: ProductDetailProps) {
   if (error || !product) return <div className="empty-state">{error || "Producto no encontrado."}</div>;
 
   const seller = getProductSeller(product);
-  const image = product.imagen_url || fallbackProductImage;
+  const image = getProductImage(product);
   const rating = Number(product.negocios_locales?.calificacion || product.usuarios?.calificacion || 5);
   const localId = product.negocio_id || product.negocios_locales?.id || "";
   const localHref = product.negocios_locales
